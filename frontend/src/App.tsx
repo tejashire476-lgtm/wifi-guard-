@@ -1,5 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout } from './components/AppLayout';
+import { CloudAuthModal } from './components/CloudAuthModal';
+import { SupabaseAuthProvider } from './context/SupabaseAuthContext';
 import { AndroidPairingPage } from './pages/AndroidPairingPage';
 import { CaptivePortalPage } from './pages/CaptivePortalPage';
 import { ConnectedDevicesPage } from './pages/ConnectedDevicesPage';
@@ -14,24 +16,27 @@ import { SettingsPage } from './pages/SettingsPage';
 
 export function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<AppLayout />}>
-          <Route index element={<DashboardPage />} />
-          <Route path="devices" element={<ConnectedDevicesPage />} />
-          <Route path="devices/:id" element={<DeviceDetailsPage />} />
-          <Route path="networks" element={<NetworkManagementPage />} />
-          <Route path="captive-portal" element={<CaptivePortalPage />} />
-          <Route path="sessions" element={<DeviceSessionsPage />} />
-          <Route path="analytics" element={<NetworkAnalyticsPage />} />
-          <Route path="security-logs" element={<SecurityLogsPage />} />
-          <Route path="android-pairing" element={<AndroidPairingPage />} />
-          <Route path="remote-support" element={<RemoteSupportPage />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <SupabaseAuthProvider>
+      <BrowserRouter>
+        <CloudAuthModal />
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route index element={<DashboardPage />} />
+            <Route path="devices" element={<ConnectedDevicesPage />} />
+            <Route path="devices/:id" element={<DeviceDetailsPage />} />
+            <Route path="networks" element={<NetworkManagementPage />} />
+            <Route path="captive-portal" element={<CaptivePortalPage />} />
+            <Route path="sessions" element={<DeviceSessionsPage />} />
+            <Route path="analytics" element={<NetworkAnalyticsPage />} />
+            <Route path="security-logs" element={<SecurityLogsPage />} />
+            <Route path="android-pairing" element={<AndroidPairingPage />} />
+            <Route path="remote-support" element={<RemoteSupportPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </SupabaseAuthProvider>
   );
 }
 

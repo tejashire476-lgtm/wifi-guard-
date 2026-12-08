@@ -3,21 +3,28 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Calendar, Search } from 'lucide-react';
 import { DemoBanner } from '../components/DemoBanner';
 import { PageHeader } from '../components/PageHeader';
-import { EmptyState } from '../components/StateViews';
+import { EmptyState, LoadingState } from '../components/StateViews';
 import { StatusBadge } from '../components/StatusBadge';
 import { DEMO_SESSIONS } from '../data/demoData';
+import { useCloudResource } from '../hooks/useCloudResource';
+import { fetchDeviceSessions } from '../services/supabaseDataService';
 import type { DemoSession } from '../types';
 
 export function DeviceSessionsPage() {
   const [searchParams] = useSearchParams();
+  const { data: sessions, isLive, loading } = useCloudResource(
+    fetchDeviceSessions,
+    DEMO_SESSIONS
+  );
+
   const [query, setQuery] = useState(searchParams.get('device') ?? '');
   const [statusFilter, setStatusFilter] = useState<'all' | DemoSession['status']>('all');
-  const [startDate, setStartDate] = useState('2026-12-07');
-  const [endDate, setEndDate] = useState('2026-12-08');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
 
   const filteredSessions = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return DEMO_SESSIONS.filter((s) => {
+    return sessions.filter((s) => {
       if (statusFilter !== 'all' && s.status !== statusFilter) return false;
       const sessionDay = s.startTime.slice(0, 10);
       if (startDate && sessionDay < startDate) return false;
@@ -30,7 +37,7 @@ export function DeviceSessionsPage() {
         s.consentRecordId.toLowerCase().includes(q)
       );
     });
-  }, [query, statusFilter, startDate, endDate]);
+  }, [sessions, query, statusFilter, startDate, endDate]);
 
   return (
     <div className="space-y-6">
@@ -39,12 +46,8 @@ export function DeviceSessionsPage() {
         subtitle="Track DHCP/network connection intervals alongside linked consent records."
       />
 
-      <DemoBanner
-        label="DEVELOPMENT DEMO"
-        description="Sample session records shown for UI design verification. Live session history will be stored in Supabase `device_sessions`."
-      />
+      <DemoBanner isLiveData={isLive} />
 
-      {/* Search, Status & Date Range Filters */}
       <div className="wg-panel grid grid-cols-1 gap-3 rounded-xl p-4 lg:grid-cols-12">
         <div className="relative lg:col-span-4">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -95,23 +98,35 @@ export function DeviceSessionsPage() {
         </div>
       </div>
 
-      {filteredSessions.length === 0 ? (
+      {loading ? (
+        <LoadingState message="Loading sessions from Supabase..." />
+      ) : filteredSessions.length === 0 ? (
         <EmptyState
-          title="No sample sessions match your criteria"
-          description="Adjust the search text, session status filter, or date range."
+          title={
+            isLive && sessions.length === 0
+              ? 'No device sessions recorded in Supabase yet'
+              : 'No sessions match your criteria'
+          }
+          description={
+            isLive && sessions.length === 0
+              ? 'Sessions will appear once router DHCP/ARP telemetry writes to `device_sessions`.'
+              : 'Adjust the search text, session status filter, or date range.'
+          }
           action={
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setStatusFilter('all');
-                setStartDate('2026-12-07');
-                setEndDate('2026-12-08');
-              }}
-              className="rounded-lg border border-sky-400/35 bg-sky-400/10 px-3.5 py-1.5 text-xs font-medium text-sky-300"
-            >
-              Reset Filters
-            </button>
+            sessions.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setStatusFilter('all');
+                  setStartDate('');
+                  setEndDate('');
+                }}
+                className="rounded-lg border border-sky-400/35 bg-sky-400/10 px-3.5 py-1.5 text-xs font-medium text-sky-300"
+              >
+                Reset Filters
+              </button>
+            ) : undefined
           }
         />
       ) : (

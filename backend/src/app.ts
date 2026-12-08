@@ -1,0 +1,86 @@
+import cors from 'cors';
+import express from 'express';
+import helmet from 'helmet';
+import { getServerConfig, type ServerConfig } from './config/env.js';
+import {
+  createErrorHandler,
+  notFoundHandler,
+} from './middleware/errorHandler.js';
+import { createApiRateLimiter } from './middleware/rateLimiters.js';
+import { createApiRouter } from './routes/apiRouter.js';
+import { verifySupabaseAccessToken } from './services/authService.js';
+import type { TokenVerifierFn } from './types/index.js';
+import { ForbiddenError } from './utils/errors.js';
+
+export interface CreateAppOptions {
+  config?: Partial<ServerConfig>;
+  tokenVerifier?: TokenVerifierFn;
+}
+
+export function createApp(options: CreateAppOptions = {}) {
+  const baseConfig = getServerConfig();
+  const config: ServerConfig = {
+    ...baseConfig,
+    ...options.config,
+  };
+  const tokenVerifier = options.tokenVerifier ?? verifySupabaseAccessToken;
+
+  const app = express();
+  app.disable('x-powered-by');
+
+  // HTTP Security Headers
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    })
+  );
+
+  // Strict CORS with explicit allowed origins
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) {
+          // Allow non-browser / same-origin health probes and test runners
+          return callback(null, true);
+        }
+        if (config.corsAllowedOrigins.includes(origin)) {
+          return callback(null, true);
+        }
+        return callback(new ForbiddenError(`CORS origin denied: ${origin}`));
+      },
+      credentials: true,
+      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    })
+  );
+
+  // Request size limits to prevent oversized payload attacks
+  app.use(express.json({ limit: config.bodyLimit }));
+  app.use(express.urlencoded({ extended: false, limit: config.bodyLimit }));
+
+  // Global API Rate Limiting
+  app.use(
+    '/api',
+    createApiRateLimiter({
+      windowMs: config.rateLimitWindowMs,
+      max: config.rateLimitMax,
+    })
+  );
+
+  // REST API Routes
+  app.use(
+    '/api',
+    createApiRouter({
+      tokenVerifier,
+      authRateLimitMax: config.authRateLimitMax,
+      rateLimitWindowMs: config.rateLimitWindowMs,
+      routerIntegrationMode: config.routerIntegrationMode,
+    })
+  );
+
+  app.use(notFoundHandler);
+  app.use(createErrorHandler(config.nodeEnv));
+
+  return { app, config, tokenVerifier };
+}

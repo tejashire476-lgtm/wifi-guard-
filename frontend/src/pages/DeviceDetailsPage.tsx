@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -10,13 +11,55 @@ import {
 } from 'lucide-react';
 import { DemoBanner } from '../components/DemoBanner';
 import { PageHeader } from '../components/PageHeader';
-import { EmptyState } from '../components/StateViews';
+import { EmptyState, LoadingState } from '../components/StateViews';
 import { StatusBadge } from '../components/StatusBadge';
+import { useSupabaseAuth } from '../context/SupabaseAuthContext';
 import { DEMO_DEVICES, DEMO_SESSIONS } from '../data/demoData';
+import { fetchDeviceById } from '../services/supabaseDataService';
+import type { DemoDevice } from '../types';
 
 export function DeviceDetailsPage() {
   const { id } = useParams();
-  const device = DEMO_DEVICES.find((d) => d.id === id);
+  const { isConfigured, user } = useSupabaseAuth();
+  const [device, setDevice] = useState<DemoDevice | null>(null);
+  const [isLive, setIsLive] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      if (!id) {
+        setLoading(false);
+        return;
+      }
+      if (isConfigured && user) {
+        try {
+          const liveDevice = await fetchDeviceById(id);
+          if (active) {
+            setDevice(liveDevice);
+            setIsLive(true);
+            setLoading(false);
+          }
+          return;
+        } catch {
+          // fallback handled below
+        }
+      }
+      if (active) {
+        setDevice(DEMO_DEVICES.find((d) => d.id === id) ?? null);
+        setIsLive(false);
+        setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [id, isConfigured, user]);
+
+  if (loading) {
+    return <LoadingState message="Loading device profile..." />;
+  }
 
   if (!device) {
     return (
@@ -26,8 +69,8 @@ export function DeviceDetailsPage() {
           subtitle="Detailed device metadata and consent status"
         />
         <EmptyState
-          title="Sample device not found"
-          description="Select an existing sample device from the Connected Devices directory."
+          title="Device not found"
+          description="Select an existing device from the Connected Devices directory."
           action={
             <Link
               to="/devices"
@@ -41,7 +84,9 @@ export function DeviceDetailsPage() {
     );
   }
 
-  const deviceSessions = DEMO_SESSIONS.filter((s) => s.deviceId === device.id);
+  const deviceSessions = isLive
+    ? []
+    : DEMO_SESSIONS.filter((s) => s.deviceId === device.id);
 
   return (
     <div className="space-y-6">
@@ -58,13 +103,9 @@ export function DeviceDetailsPage() {
         }
       />
 
-      <DemoBanner
-        label="DEVELOPMENT DEMO"
-        description="Sample device profile preview. Hardware identifiers, DHCP leases, and live pairing state will stream from authorized OpenWrt + Supabase services in later phases."
-      />
+      <DemoBanner isLiveData={isLive} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
-        {/* Device Information */}
         <section className="wg-panel rounded-xl p-5 lg:col-span-2">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -72,7 +113,7 @@ export function DeviceDetailsPage() {
               Device &amp; Addressing Information
             </h2>
             <StatusBadge
-              label={device.status === 'online' ? 'Online (Sample)' : 'Offline (Sample)'}
+              label={device.status === 'online' ? 'Online' : 'Offline'}
               tone={device.status === 'online' ? 'green' : 'slate'}
               dot
             />
@@ -98,7 +139,7 @@ export function DeviceDetailsPage() {
               </dd>
             </div>
             <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-              <dt className="text-slate-400">Connection Duration</dt>
+              <dt className="text-slate-400">Last Observed</dt>
               <dd className="mt-1 text-sm font-medium text-white">
                 {device.connectionTime}
               </dd>
@@ -111,7 +152,7 @@ export function DeviceDetailsPage() {
               </dd>
             </div>
             <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
-              <dt className="text-slate-400">Sample Traffic (Rx / Tx)</dt>
+              <dt className="text-slate-400">Traffic (Rx / Tx)</dt>
               <dd className="mt-1 font-mono text-sm text-emerald-300">
                 {device.rxMb} MB ↓ / {device.txMb} MB ↑
               </dd>
@@ -119,7 +160,6 @@ export function DeviceDetailsPage() {
           </dl>
         </section>
 
-        {/* Consent, Pairing & Future Router Integration */}
         <div className="space-y-5">
           <section className="wg-panel rounded-xl p-5">
             <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
@@ -165,26 +205,21 @@ export function DeviceDetailsPage() {
           <section className="wg-panel-glow rounded-xl p-5">
             <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-white">
               <Radio className="h-4 w-4 text-sky-400" />
-              Future Real-Time Router Slot
+              Real-Time Router Telemetry Slot
             </h2>
             <p className="text-xs leading-relaxed text-slate-300">
-              In Phase 5 &amp; Phase 8, this panel will stream live OpenWrt{' '}
-              <code className="font-mono text-sky-300">ubus</code> /{' '}
-              <code className="font-mono text-sky-300">hostapd</code> station RSSI, DHCP lease expiry, and real-time packet counters via WebSockets.
+              OpenWrt <code className="font-mono text-sky-300">ubus</code> /{' '}
+              <code className="font-mono text-sky-300">hostapd</code> live RSSI and packet stream will bind here in Phase 5 &amp; Phase 8.
             </p>
-            <div className="mt-3 rounded-lg border border-dashed border-sky-400/35 bg-slate-950/70 px-3 py-2 font-mono text-[11px] text-sky-300">
-              Telemetry Feed: Disconnected (Phase 2 UI Preview)
-            </div>
           </section>
         </div>
       </div>
 
-      {/* Session History */}
       <section className="wg-panel rounded-xl p-5">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
             <Smartphone className="h-4 w-4 text-sky-400" />
-            Device Session History (Sample)
+            Device Session History
           </h2>
           <Link
             to={`/sessions?device=${encodeURIComponent(device.name)}`}
@@ -194,7 +229,7 @@ export function DeviceDetailsPage() {
           </Link>
         </div>
         {deviceSessions.length === 0 ? (
-          <p className="text-xs text-slate-400">No sample sessions recorded for this device.</p>
+          <p className="text-xs text-slate-400">No sessions recorded for this device yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left text-xs">

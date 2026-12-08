@@ -11,10 +11,16 @@ import { DemoBanner } from '../components/DemoBanner';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { DEMO_PAIRED_DEVICES } from '../data/demoData';
+import { useCloudResource } from '../hooks/useCloudResource';
+import { fetchPairedDevices } from '../services/supabaseDataService';
 
 const INITIAL_TTL_SECONDS = 180;
 
 export function AndroidPairingPage() {
+  const { data: pairedDevices, isLive } = useCloudResource(
+    fetchPairedDevices,
+    DEMO_PAIRED_DEVICES
+  );
   const [secondsRemaining, setSecondsRemaining] = useState(INITIAL_TTL_SECONDS);
   const [tokenSeed, setTokenSeed] = useState('WG-PAIR-DEMO-7A9C');
 
@@ -51,13 +57,9 @@ export function AndroidPairingPage() {
         }
       />
 
-      <DemoBanner
-        label="DEVELOPMENT DEMO"
-        description="QR code below is a non-functional UI placeholder. Real HMAC-SHA256 pairing tokens and Android app registration will be built in Phases 6–7."
-      />
+      <DemoBanner isLiveData={isLive} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* QR-Code Placeholder Card */}
         <section className="wg-panel-glow flex flex-col items-center justify-between rounded-xl p-6 text-center lg:col-span-5">
           <div className="w-full">
             <div className="flex items-center justify-between">
@@ -71,7 +73,6 @@ export function AndroidPairingPage() {
               />
             </div>
 
-            {/* Clean SVG QR-style visual placeholder */}
             <div className="mx-auto mt-5 flex h-56 w-56 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-emerald-400/40 bg-slate-950/90 p-5">
               <QrCode
                 className={`h-32 w-32 ${
@@ -83,7 +84,6 @@ export function AndroidPairingPage() {
               </span>
             </div>
 
-            {/* Pairing Expiration Indicator Bar */}
             <div className="mt-5 text-left">
               <div className="mb-1.5 flex items-center justify-between text-[11px]">
                 <span className="flex items-center gap-1 text-slate-400">
@@ -111,7 +111,6 @@ export function AndroidPairingPage() {
           </p>
         </section>
 
-        {/* Instructions & Status Cards */}
         <div className="space-y-5 lg:col-span-7">
           <section className="wg-panel rounded-xl p-5">
             <h2 className="text-sm font-semibold text-white">
@@ -147,14 +146,14 @@ export function AndroidPairingPage() {
 
           <section className="wg-panel rounded-xl p-5">
             <h2 className="mb-3 text-sm font-semibold text-white">
-              Registration &amp; Authorization Status (Sample)
+              Registration &amp; Authorization Status
             </h2>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 text-xs">
                 <p className="text-slate-400">Device Registration Status</p>
                 <p className="mt-1.5 flex items-center gap-1.5 font-semibold text-sky-300">
                   <Smartphone className="h-4 w-4" />
-                  {DEMO_PAIRED_DEVICES.length} Sample Devices Registered
+                  {pairedDevices.length} {isLive ? 'Cloud Devices' : 'Sample Devices'}
                 </p>
               </div>
               <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3.5 text-xs">
@@ -167,23 +166,29 @@ export function AndroidPairingPage() {
             </div>
 
             <div className="mt-4 space-y-2.5">
-              {DEMO_PAIRED_DEVICES.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-col justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-900/60 p-3.5 text-xs sm:flex-row sm:items-center"
-                >
-                  <div>
-                    <p className="font-semibold text-white">{item.label}</p>
-                    <p className="font-mono text-[11px] text-slate-400">
-                      {item.id} · {item.androidVersion} · Consent {item.consentVersion}
-                    </p>
+              {pairedDevices.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  No Android devices paired in Supabase `paired_devices` yet.
+                </p>
+              ) : (
+                pairedDevices.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-col justify-between gap-2 rounded-lg border border-slate-800/80 bg-slate-900/60 p-3.5 text-xs sm:flex-row sm:items-center"
+                  >
+                    <div>
+                      <p className="font-semibold text-white">{item.label}</p>
+                      <p className="font-mono text-[11px] text-slate-400">
+                        {item.id} · {item.androidVersion} · Consent {item.consentVersion}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge label={item.registrationStatus} tone="blue" />
+                      <StatusBadge label={item.authorizationStatus} tone="green" />
+                    </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge label={item.registrationStatus} tone="blue" />
-                    <StatusBadge label={item.authorizationStatus} tone="green" />
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
 
             <div className="mt-4 flex items-center gap-2 text-[11px] text-emerald-300/90">

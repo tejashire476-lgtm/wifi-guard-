@@ -1,0 +1,146 @@
+import type { NextFunction, Request, Response } from 'express';
+import { z, type ZodSchema } from 'zod';
+import { ValidationError } from '../utils/errors.js';
+
+const NO_CONTROL_CHARS = /^[^\x00-\x1F\x7F]*$/;
+
+export const uuidSchema = z.string().uuid('Must be a valid UUID');
+
+export const emailSchema = z
+  .string()
+  .trim()
+  .email('Must be a valid email address')
+  .max(254, 'Email address exceeds maximum length');
+
+export const paginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const searchQuerySchema = paginationQuerySchema.extend({
+  search: z
+    .string()
+    .trim()
+    .max(120, 'Search query too long')
+    .regex(NO_CONTROL_CHARS, 'Invalid characters in search parameter')
+    .optional(),
+  status: z.enum(['all', 'online', 'offline']).default('all'),
+});
+
+export const dateRangeQuerySchema = paginationQuerySchema
+  .extend({
+    from: z.string().datetime({ offset: true }).optional(),
+    to: z.string().datetime({ offset: true }).optional(),
+    eventType: z
+      .string()
+      .trim()
+      .max(80)
+      .regex(/^[A-Za-z0-9_:-]*$/, 'Invalid eventType format')
+      .optional(),
+    severity: z.enum(['info', 'warning', 'critical']).optional(),
+  })
+  .refine(
+    (data) => {
+      if (data.from && data.to) {
+        return new Date(data.from).getTime() <= new Date(data.to).getTime();
+      }
+      return true;
+    },
+    { message: '`from` timestamp must be earlier than or equal to `to` timestamp', path: ['from'] }
+  );
+
+export const authVerifyBodySchema = z
+  .object({
+    accessToken: z.string().min(20).max(4096).optional(),
+    email: emailSchema.optional(),
+  })
+  .strict();
+
+export const deviceIdParamSchema = z.object({
+  id: uuidSchema,
+});
+
+export const logIdParamSchema = z.object({
+  id: uuidSchema,
+});
+
+export const userRoleUpdateBodySchema = z
+  .object({
+    userId: uuidSchema,
+    role: z.enum(['admin', 'network_operator', 'viewer']),
+  })
+  .strict();
+
+export function validateRequest(schemas: {
+  body?: ZodSchema;
+  query?: ZodSchema;
+  params?: ZodSchema;
+}) {
+  return function validateMiddleware(
+    req: Request,
+    _res: Response,
+    next: NextFunction
+  ) {
+    try {
+      if (schemas.params) {
+        const parsed = schemas.params.safeParse(req.params);
+        if (!parsed.success) {
+          return next(
+            new ValidationError(
+              'Invalid route parameters',
+              parsed.error.issues.map((i) => ({
+                path: i.path.join('.'),
+                message: i.message,
+              }))
+            )
+          );
+        }
+        req.params = parsed.data as Record<string, string>;
+      }
+
+      if (schemas.query) {
+        const parsed = schemas.query.safeParse(req.query);
+        if (!parsed.success) {
+          return next(
+            new ValidationError(
+              'Invalid query parameters',
+              parsed.error.issues.map((i) => ({
+                path: i.path.join('.'),
+                message: i.message,
+              }))
+            )
+          );
+        }
+        resQueryAttach(req, parsed.data);
+      }
+
+      if (schemas.body) {
+        const parsed = schemas.body.safeParse(req.body);
+        if (!parsed.success) {
+          return next(
+            new ValidationError(
+              'Invalid request body',
+              parsed.error.issues.map((i) => ({
+                path: i.path.join('.'),
+                message: i.message,
+              }))
+            )
+          );
+        }
+        req.body = parsed.data;
+      }
+
+      return next();
+    } catch (err) {
+      return next(err);
+    }
+  };
+}
+
+function resQueryAttach(req: Request, parsedQuery: unknown) {
+  (req as Request & { validatedQuery?: unknown }).validatedQuery = parsedQuery;
+}
+
+export function getValidatedQuery<T>(req: Request): T {
+  return (req as Request & { validatedQuery?: T }).validatedQuery as T;
+}

@@ -1,0 +1,138 @@
+import { Router } from 'express';
+import { isSupabaseServerConfigured } from '../config/env.js';
+import { createAuthController } from '../controllers/authController.js';
+import { devicesController } from '../controllers/devicesController.js';
+import { logsController } from '../controllers/logsController.js';
+import { networkController } from '../controllers/networkController.js';
+import { usersController } from '../controllers/usersController.js';
+import {
+  createRequireAuth,
+  requirePermission,
+  requireRole,
+} from '../middleware/auth.js';
+import { createAuthRateLimiter } from '../middleware/rateLimiters.js';
+import type { TokenVerifierFn } from '../types/index.js';
+import {
+  authVerifyBodySchema,
+  dateRangeQuerySchema,
+  deviceIdParamSchema,
+  logIdParamSchema,
+  searchQuerySchema,
+  userRoleUpdateBodySchema,
+  validateRequest,
+} from '../validators/schemas.js';
+
+export function createApiRouter(options: {
+  tokenVerifier: TokenVerifierFn;
+  authRateLimitMax: number;
+  rateLimitWindowMs: number;
+  routerIntegrationMode: string;
+}) {
+  const router = Router();
+  const requireAuth = createRequireAuth(options.tokenVerifier);
+  const authController = createAuthController(options.tokenVerifier);
+  const authLimiter = createAuthRateLimiter({
+    windowMs: options.rateLimitWindowMs,
+    max: options.authRateLimitMax,
+  });
+
+  // Public Health Endpoint
+  router.get('/health', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      data: {
+        status: 'ok',
+        service: 'wifi-guard-backend',
+        supabaseConfigured: isSupabaseServerConfigured(),
+        routerIntegration: options.routerIntegrationMode,
+        phase5Pending: options.routerIntegrationMode === 'not_configured',
+        timestamp: new Date().toISOString(),
+      },
+    });
+  });
+
+  // Authentication Endpoints
+  router.post(
+    '/auth/verify',
+    authLimiter,
+    validateRequest({ body: authVerifyBodySchema }),
+    authController.verify
+  );
+  router.post('/auth/logout', authLimiter, requireAuth, authController.logout);
+  router.get('/auth/me', requireAuth, authController.me);
+
+  // Device Endpoints (Admin & Network Operator; Viewer restricted)
+  router.get(
+    '/devices',
+    requireAuth,
+    requirePermission('devices:read'),
+    validateRequest({ query: searchQuerySchema }),
+    devicesController.list
+  );
+  router.get(
+    '/devices/:id',
+    requireAuth,
+    requirePermission('devices:read'),
+    validateRequest({ params: deviceIdParamSchema }),
+    devicesController.getById
+  );
+  router.get(
+    '/devices/:id/history',
+    requireAuth,
+    requirePermission('devices:history'),
+    validateRequest({ params: deviceIdParamSchema, query: dateRangeQuerySchema }),
+    devicesController.history
+  );
+
+  // Network Endpoints
+  router.get(
+    '/network/status',
+    requireAuth,
+    requirePermission('network:status'),
+    networkController.status
+  );
+  router.get(
+    '/network/statistics',
+    requireAuth,
+    requirePermission('network:statistics'),
+    networkController.statistics
+  );
+
+  // Security Logs & Audit Endpoints (Admin only)
+  router.get(
+    '/logs',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('logs:read'),
+    validateRequest({ query: dateRangeQuerySchema }),
+    logsController.listLogs
+  );
+  router.get(
+    '/logs/:id',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('logs:read'),
+    validateRequest({ params: logIdParamSchema }),
+    logsController.getLogById
+  );
+  router.get(
+    '/audit',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('audit:read'),
+    validateRequest({ query: dateRangeQuerySchema }),
+    logsController.listAudit
+  );
+
+  // User Role Management (Admin only)
+  router.patch(
+    '/users/role',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('users:manage'),
+    validateRequest({ body: userRoleUpdateBodySchema }),
+    usersController.updateRole
+  );
+
+  return router;
+}

@@ -1,39 +1,42 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import {
-  ArrowUpDown,
-  ExternalLink,
-  History,
-  RefreshCw,
-  Search,
-} from 'lucide-react';
+import { ArrowUpDown, ExternalLink, History, RefreshCw, Search } from 'lucide-react';
 import { DemoBanner } from '../components/DemoBanner';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState, LoadingState } from '../components/StateViews';
 import { StatusBadge } from '../components/StatusBadge';
 import { DEMO_DEVICES } from '../data/demoData';
+import { useCloudResource } from '../hooks/useCloudResource';
+import { fetchDevices } from '../services/supabaseDataService';
 import type { DemoDevice, DeviceStatus } from '../types';
 
 type SortKey = 'name' | 'localIp' | 'deviceType' | 'status';
 
 export function ConnectedDevicesPage() {
   const [searchParams] = useSearchParams();
+  const { data: devices, isLive, loading, reload } = useCloudResource(
+    fetchDevices,
+    DEMO_DEVICES
+  );
+
   const [query, setQuery] = useState(searchParams.get('q') ?? '');
   const [statusFilter, setStatusFilter] = useState<'all' | DeviceStatus>('all');
   const [sortKey, setSortKey] = useState<SortKey>('name');
   const [sortAsc, setSortAsc] = useState(true);
-  const [isLoading, setIsLoading] = useState(false);
+  const [simulatingRefresh, setSimulatingRefresh] = useState(false);
 
   useEffect(() => {
     const q = searchParams.get('q');
-    if (q !== null) {
-      setQuery(q);
-    }
+    if (q !== null) setQuery(q);
   }, [searchParams]);
 
-  function handleSimulateRefresh() {
-    setIsLoading(true);
-    setTimeout(() => setIsLoading(false), 450);
+  function handleRefresh() {
+    if (isLive) {
+      void reload();
+      return;
+    }
+    setSimulatingRefresh(true);
+    setTimeout(() => setSimulatingRefresh(false), 450);
   }
 
   function toggleSort(key: SortKey) {
@@ -47,7 +50,7 @@ export function ConnectedDevicesPage() {
 
   const filteredDevices = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = DEMO_DEVICES.filter((d) => {
+    const list = devices.filter((d) => {
       if (statusFilter !== 'all' && d.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -64,7 +67,9 @@ export function ConnectedDevicesPage() {
       const valB = b[sortKey].toLowerCase();
       return sortAsc ? valA.localeCompare(valB) : valB.localeCompare(valA);
     });
-  }, [query, statusFilter, sortKey, sortAsc]);
+  }, [devices, query, statusFilter, sortKey, sortAsc]);
+
+  const busy = loading || simulatingRefresh;
 
   return (
     <div className="space-y-6">
@@ -74,21 +79,17 @@ export function ConnectedDevicesPage() {
         actions={
           <button
             type="button"
-            onClick={handleSimulateRefresh}
+            onClick={handleRefresh}
             className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-sky-400/40 hover:text-white"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            Simulate Refresh
+            <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+            {isLive ? 'Refresh Cloud Data' : 'Simulate Refresh'}
           </button>
         }
       />
 
-      <DemoBanner
-        label="DEVELOPMENT DEMO"
-        description="DEVELOPMENT DEMO: Devices listed below are static sample previews only. No live router ARP/DHCP discovery is active."
-      />
+      <DemoBanner isLiveData={isLive} />
 
-      {/* Search & Filters */}
       <div className="wg-panel flex flex-col gap-3 rounded-xl p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex-1 sm:max-w-md">
           <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-500" />
@@ -120,24 +121,39 @@ export function ConnectedDevicesPage() {
         </div>
       </div>
 
-      {/* Table / Loading / Empty */}
-      {isLoading ? (
-        <LoadingState message="Refreshing sample device list..." />
+      {busy ? (
+        <LoadingState
+          message={
+            isLive
+              ? 'Loading devices from Supabase...'
+              : 'Refreshing sample device list...'
+          }
+        />
       ) : filteredDevices.length === 0 ? (
         <EmptyState
-          title="No sample devices match your filter"
-          description="Try clearing the search term or switching the online/offline status filter."
+          title={
+            isLive && devices.length === 0
+              ? 'No devices synced in Supabase yet'
+              : 'No devices match your filter'
+          }
+          description={
+            isLive && devices.length === 0
+              ? 'Devices will appear here automatically once authorized OpenWrt router telemetry populates the `devices` table.'
+              : 'Try clearing the search term or switching the online/offline status filter.'
+          }
           action={
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setStatusFilter('all');
-              }}
-              className="rounded-lg border border-sky-400/35 bg-sky-400/10 px-3.5 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-400/20"
-            >
-              Reset Filters
-            </button>
+            devices.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setStatusFilter('all');
+                }}
+                className="rounded-lg border border-sky-400/35 bg-sky-400/10 px-3.5 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-400/20"
+              >
+                Reset Filters
+              </button>
+            ) : undefined
           }
         />
       ) : (
@@ -145,10 +161,10 @@ export function ConnectedDevicesPage() {
           <div className="flex items-center justify-between border-b border-slate-800 px-4 py-2.5 text-[11px] text-slate-400">
             <span>
               Showing <strong className="text-white">{filteredDevices.length}</strong>{' '}
-              sample devices
+              {isLive ? 'cloud devices' : 'sample devices'}
             </span>
             <span className="font-mono text-emerald-300/90">
-              DEVELOPMENT DEMO TABLE
+              {isLive ? 'LIVE SUPABASE TABLE' : 'DEVELOPMENT DEMO TABLE'}
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -198,10 +214,7 @@ export function ConnectedDevicesPage() {
               </thead>
               <tbody className="divide-y divide-slate-800/70">
                 {filteredDevices.map((device) => (
-                  <tr
-                    key={device.id}
-                    className="transition hover:bg-slate-900/55"
-                  >
+                  <tr key={device.id} className="transition hover:bg-slate-900/55">
                     <td className="px-4 py-3.5">
                       <Link
                         to={`/devices/${device.id}`}
@@ -209,9 +222,7 @@ export function ConnectedDevicesPage() {
                       >
                         {device.name}
                       </Link>
-                      <p className="text-[11px] text-slate-400">
-                        {device.networkName}
-                      </p>
+                      <p className="text-[11px] text-slate-400">{device.networkName}</p>
                     </td>
                     <td className="px-4 py-3.5 font-mono text-sky-300">
                       {device.localIp}

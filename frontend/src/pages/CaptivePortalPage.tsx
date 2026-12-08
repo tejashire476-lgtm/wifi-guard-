@@ -1,17 +1,33 @@
 import { useState } from 'react';
-import { CheckCircle2, Eye, ShieldAlert, ShieldCheck, Wifi, XCircle } from 'lucide-react';
+import { CheckCircle2, Eye, Save, ShieldAlert, ShieldCheck, Wifi, XCircle } from 'lucide-react';
 import { DemoBanner } from '../components/DemoBanner';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
-import { DEFAULT_PORTAL_CONFIG } from '../data/demoData';
+import { useSupabaseAuth } from '../context/SupabaseAuthContext';
+import { DEFAULT_PORTAL_CONFIG, DEMO_NETWORKS } from '../data/demoData';
+import { useCloudResource } from '../hooks/useCloudResource';
+import {
+  fetchWifiNetworks,
+  savePortalConfigToNetwork,
+} from '../services/supabaseDataService';
 import type { CaptivePortalConfig } from '../types';
 
 export function CaptivePortalPage() {
+  const { user, isConfigured } = useSupabaseAuth();
+  const { data: networks, isLive } = useCloudResource(
+    fetchWifiNetworks,
+    DEMO_NETWORKS
+  );
+  const [selectedNetworkId, setSelectedNetworkId] = useState('');
   const [config, setConfig] = useState<CaptivePortalConfig>(DEFAULT_PORTAL_CONFIG);
   const [visitorAcceptedBox, setVisitorAcceptedBox] = useState(false);
   const [previewFeedback, setPreviewFeedback] = useState<
     'idle' | 'accepted' | 'declined'
   >('idle');
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const activeNetworkId = selectedNetworkId || networks[0]?.id || '';
 
   function updateField<K extends keyof CaptivePortalConfig>(
     key: K,
@@ -20,22 +36,58 @@ export function CaptivePortalPage() {
     setConfig((prev) => ({ ...prev, [key]: value }));
   }
 
+  async function handleSavePortalConfig() {
+    setSaveMessage(null);
+    if (!isConfigured || !user || !isLive) {
+      setSaveMessage('Preview updated locally. Sign in with Supabase configured to persist to a network.');
+      return;
+    }
+    if (!activeNetworkId) {
+      setSaveMessage('Create a network on the Network Management page first.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await savePortalConfigToNetwork(activeNetworkId, config);
+      setSaveMessage('Saved captive portal configuration to Supabase `wifi_networks`.');
+    } catch (err) {
+      setSaveMessage(
+        err instanceof Error ? err.message : 'Failed to save captive portal config.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Captive Portal Configuration"
         subtitle="Configure OpenNDS visitor consent disclosure, policy versioning, and live preview."
         actions={
-          <StatusBadge label={`Policy ${config.policyVersion}`} tone="blue" />
+          <div className="flex items-center gap-2">
+            <StatusBadge label={`Policy ${config.policyVersion}`} tone="blue" />
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSavePortalConfig()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-400/15 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-emerald-400/25 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saving ? 'Saving...' : isLive ? 'Save to Supabase' : 'Save Preview'}
+            </button>
+          </div>
         }
       />
 
-      <DemoBanner
-        label="DEVELOPMENT DEMO"
-        description="Interactive portal configuration & visitor-facing preview. OpenNDS FAS synchronization runs on the backend in Phase 5."
-      />
+      <DemoBanner isLiveData={isLive} />
 
-      {/* Ethical & Security Compliance Notice */}
+      {saveMessage && (
+        <div className="rounded-xl border border-sky-400/30 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200">
+          {saveMessage}
+        </div>
+      )}
+
       <div className="flex items-start gap-3 rounded-xl border border-amber-400/30 bg-amber-400/8 px-4 py-3 text-xs text-amber-100">
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
         <p className="leading-relaxed">
@@ -44,15 +96,25 @@ export function CaptivePortalPage() {
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        {/* Configuration Editor */}
         <section className="wg-panel space-y-4 rounded-xl p-5">
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <h2 className="text-sm font-semibold text-white">
               Portal Policy &amp; Button Configuration
             </h2>
-            <span className="font-mono text-[11px] text-slate-400">
-              UI Preview State
-            </span>
+            {networks.length > 0 && (
+              <select
+                value={activeNetworkId}
+                onChange={(e) => setSelectedNetworkId(e.target.value)}
+                aria-label="Target network"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
+              >
+                {networks.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -181,7 +243,6 @@ export function CaptivePortalPage() {
           </div>
         </section>
 
-        {/* Visitor-Facing Live Preview */}
         <section className="wg-panel-glow flex flex-col justify-between rounded-xl p-5">
           <div>
             <div className="mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
