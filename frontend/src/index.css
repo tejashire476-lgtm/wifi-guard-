@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-obsidian: #050814;
+  --color-navy-950: #070c1a;
+  --color-navy-900: #0b1326;
+  --color-navy-800: #111c36;
+  --color-neon-green: #10f48a;
+  --color-electric-blue: #38bdf8;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: #050814;
+    color: #e2e8f0;
+    font-family: var(--font-sans);
+  }
+}
+
+.wg-panel {
+  background: linear-gradient(180deg, rgba(13, 22, 42, 0.92) 0%, rgba(8, 14, 28, 0.96) 100%);
+  border: 1px solid rgba(56, 189, 248, 0.14);
+  box-shadow: 0 10px 30px -15px rgba(0, 0, 0, 0.75);
+}
+
+.wg-panel-glow {
+  background: linear-gradient(180deg, rgba(13, 22, 42, 0.95) 0%, rgba(8, 14, 28, 0.98) 100%);
+  border: 1px solid rgba(16, 244, 138, 0.24);
+  box-shadow: 0 0 28px -12px rgba(16, 244, 138, 0.22);
+}
+
+.wg-grid-bg {
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(16, 244, 138, 0.06), transparent 36%),
+    radial-gradient(circle at 86% 12%, rgba(56, 189, 248, 0.07), transparent 34%),
+    linear-gradient(to right, rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+  background-size: auto, auto, 40px 40px, 40px 40px;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #060a17;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #334155;
+}
