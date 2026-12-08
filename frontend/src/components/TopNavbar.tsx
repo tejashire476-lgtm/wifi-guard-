@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -15,6 +15,10 @@ import {
 } from 'lucide-react';
 import { useSupabaseAuth } from '../context/SupabaseAuthContext';
 import { DEMO_NOTIFICATIONS } from '../data/demoData';
+import {
+  fetchNotifications,
+  markNotificationRead,
+} from '../services/backendApiClient';
 
 interface TopNavbarProps {
   onOpenMobileMenu: () => void;
@@ -24,10 +28,12 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
   const navigate = useNavigate();
   const {
     user,
+    session,
     connectionState,
     backendOnline,
     backendUser,
     wsStatus,
+    wsEvents,
     sessionExpiredNotice,
     setAuthModalOpen,
     signOut,
@@ -36,6 +42,40 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notifications, setNotifications] = useState(DEMO_NOTIFICATIONS);
+
+  useEffect(() => {
+    const token = session?.access_token;
+    if (!token || !backendOnline) {
+      setNotifications(DEMO_NOTIFICATIONS);
+      return;
+    }
+    let active = true;
+    void fetchNotifications(token)
+      .then((res) => {
+        if (!active) return;
+        setNotifications(
+          res.items.map((n) => ({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            timestamp: new Date(n.createdAt).toLocaleTimeString(),
+            severity:
+              n.severity === 'CRITICAL' || n.severity === 'HIGH'
+                ? 'critical'
+                : n.severity === 'MEDIUM'
+                  ? 'warning'
+                  : 'info',
+            read: n.read,
+          }))
+        );
+      })
+      .catch(() => {
+        if (active) setNotifications(DEMO_NOTIFICATIONS);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session?.access_token, backendOnline, wsEvents]);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -46,7 +86,17 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
     navigate(`/devices?q=${encodeURIComponent(q)}`);
   }
 
-  function markAllRead() {
+  async function markAllRead() {
+    const token = session?.access_token;
+    if (token && backendOnline) {
+      for (const n of notifications.filter((item) => !item.read)) {
+        try {
+          await markNotificationRead(token, n.id);
+        } catch {
+          // ignore
+        }
+      }
+    }
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   }
 
@@ -179,7 +229,7 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
                   </span>
                   <button
                     type="button"
-                    onClick={markAllRead}
+                    onClick={() => void markAllRead()}
                     className="text-[11px] text-sky-300 hover:underline"
                   >
                     Mark all read

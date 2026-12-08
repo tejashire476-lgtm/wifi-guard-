@@ -13,7 +13,8 @@ export type MonitoringSocketEventType =
   | 'device:removed'
   | 'monitoring:status'
   | 'network:status'
-  | 'security:alert';
+  | 'security:alert'
+  | 'notification:new';
 
 export interface LiveSocketEvent {
   eventId: string;

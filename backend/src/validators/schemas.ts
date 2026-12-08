@@ -176,6 +176,89 @@ export const monitoringDevicesQuerySchema = paginationQuerySchema.extend({
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 
+// Phase 8 Validators
+export const analyticsDateRangeQuerySchema = z
+  .object({
+    range: z.enum(['24h', '7d', '30d', 'custom']).optional(),
+    from: z.string().datetime({ offset: true }).optional(),
+    to: z.string().datetime({ offset: true }).optional(),
+  })
+  .refine(
+    (d) =>
+      !(d.from && d.to) ||
+      new Date(d.from).getTime() <= new Date(d.to).getTime(),
+    { message: '`from` must be <= `to`', path: ['from'] }
+  );
+
+export const analyticsDevicesQuerySchema = paginationQuerySchema
+  .extend({
+    search: z.string().trim().max(120).regex(NO_CONTROL_CHARS).optional(),
+    ipAddress: z.string().trim().max(45).optional(),
+    macAddress: z.string().trim().max(32).optional(),
+    hostname: z.string().trim().max(128).optional(),
+    status: z.enum(['all', 'online', 'offline', 'unknown']).default('all'),
+    from: z.string().datetime({ offset: true }).optional(),
+    to: z.string().datetime({ offset: true }).optional(),
+  })
+  .refine(
+    (d) =>
+      !(d.from && d.to) ||
+      new Date(d.from).getTime() <= new Date(d.to).getTime(),
+    { message: '`from` must be <= `to`', path: ['from'] }
+  );
+
+export const securityEventsQuerySchema = paginationQuerySchema
+  .extend({
+    severity: z.enum(['INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
+    status: z.enum(['OPEN', 'INVESTIGATING', 'RESOLVED', 'IGNORED']).optional(),
+    category: z.string().trim().max(60).optional(),
+    search: z.string().trim().max(120).regex(NO_CONTROL_CHARS).optional(),
+    from: z.string().datetime({ offset: true }).optional(),
+    to: z.string().datetime({ offset: true }).optional(),
+  })
+  .refine(
+    (d) =>
+      !(d.from && d.to) ||
+      new Date(d.from).getTime() <= new Date(d.to).getTime(),
+    { message: '`from` must be <= `to`', path: ['from'] }
+  );
+
+export const securityEventStatusUpdateSchema = z
+  .object({
+    status: z.enum(['OPEN', 'INVESTIGATING', 'RESOLVED', 'IGNORED']),
+    note: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export const consentHistoryQuerySchema = paginationQuerySchema.extend({
+  search: z.string().trim().max(120).regex(NO_CONTROL_CHARS).optional(),
+  policyVersion: z.string().trim().max(32).optional(),
+  from: z.string().datetime({ offset: true }).optional(),
+  to: z.string().datetime({ offset: true }).optional(),
+});
+
+export const notificationsQuerySchema = paginationQuerySchema.extend({
+  unreadOnly: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+});
+
+export const reportGenerateBodySchema = z
+  .object({
+    reportType: z.enum([
+      'network_overview',
+      'device_activity',
+      'security_events',
+      'captive_portal',
+    ]),
+    format: z.enum(['pdf', 'csv']),
+    range: z.enum(['24h', '7d', '30d', 'custom']).optional(),
+    from: z.string().datetime({ offset: true }).optional(),
+    to: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
+
 export function validateRequest(schemas: {
   body?: ZodSchema;
   query?: ZodSchema;

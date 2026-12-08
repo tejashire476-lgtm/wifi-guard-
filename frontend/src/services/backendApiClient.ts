@@ -569,3 +569,271 @@ export function fetchMonitoringStatus(accessToken: string) {
     checkedAt: string;
   }>('/api/monitoring/status', { accessToken });
 }
+
+// Phase 8 Analytics, Security Events, Notifications & Reports
+export interface AnalyticsOverviewResponse {
+  dateRange: { preset: string; from: string; to: string };
+  metrics: {
+    totalDiscoveredDevices: number;
+    onlineDevices: number;
+    offlineDevices: number;
+    unknownDevices: number;
+    totalObservedConnections: number;
+    newDevicesDiscovered: number;
+    securityEventsCount: number;
+  };
+  routerSyncHealth: {
+    routerName: string;
+    integrationType: string;
+    connectionStatus: string;
+    syncStatus: string;
+    lastSuccessfulSync: string | null;
+    lastFailedSync: string | null;
+    successfulSyncsInRange: number;
+    failedSyncsInRange: number;
+  };
+  securitySummary: {
+    total: number;
+    bySeverity: Record<'INFO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL', number>;
+    byStatus: Record<'OPEN' | 'INVESTIGATING' | 'RESOLVED' | 'IGNORED', number>;
+  };
+  historicalDataStatus: string;
+  historicalDataNote: string;
+}
+
+export interface AnalyticsTrafficResponse {
+  dateRange: { preset: string; from: string; to: string };
+  trafficSupported: boolean;
+  totalTrafficBytes: number | null;
+  downloadBytes: number | null;
+  uploadBytes: number | null;
+  series: Array<{ timestamp: string; downloadBytes: number; uploadBytes: number }>;
+  unavailableReason: string | null;
+}
+
+export interface SecurityEventRecord {
+  id: string;
+  category: string;
+  severity: 'INFO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  timestamp: string;
+  sourceComponent: string;
+  relatedDeviceId: string | null;
+  relatedUserId: string | null;
+  description: string;
+  assessment: string;
+  detectionRule: string;
+  investigationStatus: 'OPEN' | 'INVESTIGATING' | 'RESOLVED' | 'IGNORED';
+  resolutionNote: string | null;
+  history: Array<{
+    id: string;
+    changedByUserId: string;
+    previousStatus: string;
+    newStatus: string;
+    note: string | null;
+    changedAt: string;
+  }>;
+}
+
+export interface NotificationRecord {
+  id: string;
+  recipientRole: string;
+  category: string;
+  severity: 'INFO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  title: string;
+  message: string;
+  read: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface GeneratedReportMetadata {
+  id: string;
+  reportType:
+    | 'network_overview'
+    | 'device_activity'
+    | 'security_events'
+    | 'captive_portal';
+  format: 'pdf' | 'csv';
+  title: string;
+  dateFrom: string;
+  dateTo: string;
+  dataSource: string;
+  fileName: string;
+  createdAt: string;
+  sizeBytes: number;
+}
+
+function buildRangeQuery(params: {
+  range?: '24h' | '7d' | '30d' | 'custom';
+  from?: string;
+  to?: string;
+}) {
+  const qs = new URLSearchParams();
+  if (params.range) qs.set('range', params.range);
+  if (params.from) qs.set('from', params.from);
+  if (params.to) qs.set('to', params.to);
+  return qs.toString();
+}
+
+export function fetchAnalyticsOverview(
+  accessToken: string,
+  params: { range?: '24h' | '7d' | '30d' | 'custom'; from?: string; to?: string }
+) {
+  return requestJson<AnalyticsOverviewResponse>(
+    `/api/analytics/overview?${buildRangeQuery(params)}`,
+    { accessToken }
+  );
+}
+
+export function fetchAnalyticsTraffic(
+  accessToken: string,
+  params: { range?: '24h' | '7d' | '30d' | 'custom'; from?: string; to?: string }
+) {
+  return requestJson<AnalyticsTrafficResponse>(
+    `/api/analytics/traffic?${buildRangeQuery(params)}`,
+    { accessToken }
+  );
+}
+
+export function fetchAnalyticsDevices(
+  accessToken: string,
+  params: { search?: string; status?: string; from?: string; to?: string }
+) {
+  const qs = new URLSearchParams();
+  if (params.search?.trim()) qs.set('search', params.search.trim());
+  if (params.status) qs.set('status', params.status);
+  if (params.from) qs.set('from', params.from);
+  if (params.to) qs.set('to', params.to);
+  return requestJson<{
+    items: Array<{
+      deviceId: string;
+      ipAddress: string;
+      macAddress: string | null;
+      hostname: string | null;
+      connectionStatus: string;
+      firstObserved: string;
+      lastObserved: string;
+      onlineObservations: number;
+      offlineObservations: number;
+      measurableSessionDurationSeconds: number | null;
+      detectionSource: string;
+    }>;
+    total: number;
+  }>(`/api/analytics/devices?${qs.toString()}`, { accessToken });
+}
+
+export function fetchAnalyticsConnections(
+  accessToken: string,
+  params: { from?: string; to?: string }
+) {
+  const qs = new URLSearchParams();
+  if (params.from) qs.set('from', params.from);
+  if (params.to) qs.set('to', params.to);
+  return requestJson<{
+    items: Array<{
+      id: string;
+      eventType: string;
+      deviceId: string | null;
+      ipAddress: string | null;
+      source: string;
+      summary: string;
+      timestamp: string;
+    }>;
+    total: number;
+  }>(`/api/analytics/connections?${qs.toString()}`, { accessToken });
+}
+
+export function fetchSecurityEvents(
+  accessToken: string,
+  params: { severity?: string; status?: string; search?: string } = {}
+) {
+  const qs = new URLSearchParams();
+  if (params.severity) qs.set('severity', params.severity);
+  if (params.status) qs.set('status', params.status);
+  if (params.search?.trim()) qs.set('search', params.search.trim());
+  return requestJson<{
+    items: SecurityEventRecord[];
+    total: number;
+  }>(`/api/security/events?${qs.toString()}`, { accessToken });
+}
+
+export function updateSecurityEventStatus(
+  accessToken: string,
+  eventId: string,
+  body: { status: 'OPEN' | 'INVESTIGATING' | 'RESOLVED' | 'IGNORED'; note?: string }
+) {
+  return requestJson<SecurityEventRecord>(
+    `/api/security/events/${encodeURIComponent(eventId)}/status`,
+    {
+      method: 'PATCH',
+      accessToken,
+      body,
+    }
+  );
+}
+
+export function fetchNotifications(accessToken: string) {
+  return requestJson<{
+    items: NotificationRecord[];
+    unreadCount: number;
+    total: number;
+  }>('/api/notifications', { accessToken });
+}
+
+export function markNotificationRead(accessToken: string, id: string) {
+  return requestJson<NotificationRecord>(
+    `/api/notifications/${encodeURIComponent(id)}/read`,
+    {
+      method: 'PATCH',
+      accessToken,
+    }
+  );
+}
+
+export function generateReport(
+  accessToken: string,
+  body: {
+    reportType: GeneratedReportMetadata['reportType'];
+    format: 'pdf' | 'csv';
+    range?: '24h' | '7d' | '30d' | 'custom';
+    from?: string;
+    to?: string;
+  }
+) {
+  return requestJson<GeneratedReportMetadata>('/api/reports/generate', {
+    method: 'POST',
+    accessToken,
+    body,
+  });
+}
+
+export function fetchReports(accessToken: string) {
+  return requestJson<GeneratedReportMetadata[]>('/api/reports', { accessToken });
+}
+
+export async function downloadReportBlob(
+  accessToken: string,
+  reportId: string,
+  fileName: string
+) {
+  const res = await fetch(
+    `${BACKEND_API_BASE_URL}/api/reports/${encodeURIComponent(reportId)}/download`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok) {
+    throw new BackendApiError(
+      res.status,
+      'REPORT_DOWNLOAD_ERROR',
+      `Failed to download report (${res.status})`
+    );
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}

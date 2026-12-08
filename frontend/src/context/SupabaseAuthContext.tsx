@@ -214,6 +214,7 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
       'monitoring:status',
       'network:status',
       'security:alert',
+      'notification:new',
     ];
     for (const evt of eventNames) {
       socket.on(evt, (payload: Record<string, unknown>) => {

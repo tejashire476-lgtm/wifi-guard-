@@ -22,6 +22,8 @@ import type { WiFiGuardSocketHub } from '../sockets/socketServer.js';
 import { ConflictError, ValidationError } from '../utils/errors.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import { auditService } from './auditService.js';
+import { notificationService } from './notificationService.js';
+import { securityEventService } from './securityEventService.js';
 
 const DEFAULT_ROUTER_ID = '00000000-0000-4000-8000-000000000001';
 const MIN_POLLING_INTERVAL_SECONDS = 15;
@@ -351,11 +353,28 @@ export class RouterSyncService {
 
     try {
       const conn = await this.adapter.testConnection();
+      const wasDisconnected = this.config.connectionStatus === 'disconnected';
       this.config.connectionStatus = conn.status;
       this.config.hardwareVerified = conn.reachable && conn.authenticated;
 
       if (!conn.reachable || !conn.authenticated) {
         throw new Error(conn.message);
+      }
+
+      if (wasDisconnected && this.config.lastFailedSync) {
+        this.connectionEvents.unshift({
+          id: randomUUID(),
+          deviceId: this.config.id,
+          routerId: this.config.id,
+          eventType: 'online',
+          previousStatus: 'offline',
+          newStatus: 'online',
+          ipAddress: this.config.routerIp ?? '0.0.0.0',
+          macAddress: null,
+          source: 'router_health',
+          reason: 'Router reconnected and passed authentication check',
+          occurredAt: syncTimestamp,
+        });
       }
 
       const [leasesResult, clients, arpNeighbors] = await Promise.all([
@@ -378,6 +397,7 @@ export class RouterSyncService {
 
       const previousCopy = new Map(this.devicesById);
       const nextMap = new Map<string, NormalizedNetworkDevice>();
+      let newDiscoveredCount = 0;
       for (const dev of normalized) {
         nextMap.set(dev.id, dev);
 
@@ -400,6 +420,7 @@ export class RouterSyncService {
         // Record actual state transitions separately from periodic observations
         const prev = previousCopy.get(dev.id);
         if (!prev) {
+          newDiscoveredCount += 1;
           this.connectionEvents.unshift({
             id: randomUUID(),
             deviceId: dev.id,
@@ -420,27 +441,55 @@ export class RouterSyncService {
             status: dev.connection_status,
             timestamp: syncTimestamp,
           });
-        } else if (prev.connection_status !== dev.connection_status) {
-          const eventType: DeviceConnectionEventRecord['eventType'] =
-            dev.connection_status === 'online'
-              ? 'online'
-              : dev.connection_status === 'offline'
-                ? 'offline'
-                : 'status_changed';
-          this.connectionEvents.unshift({
-            id: randomUUID(),
-            deviceId: dev.id,
-            routerId: this.config.id,
-            eventType,
-            previousStatus: prev.connection_status,
-            newStatus: dev.connection_status,
-            ipAddress: dev.ip_address,
-            macAddress: dev.mac_address,
-            source: dev.source,
-            reason: dev.evidence.status_reason,
-            occurredAt: syncTimestamp,
-          });
+        } else {
+          if (prev.ip_address !== dev.ip_address) {
+            this.connectionEvents.unshift({
+              id: randomUUID(),
+              deviceId: dev.id,
+              routerId: this.config.id,
+              eventType: 'status_changed',
+              previousStatus: prev.connection_status,
+              newStatus: dev.connection_status,
+              ipAddress: dev.ip_address,
+              macAddress: dev.mac_address,
+              source: dev.source,
+              reason: `Device IP changed from ${prev.ip_address} to ${dev.ip_address}`,
+              occurredAt: syncTimestamp,
+            });
+          }
+          if (prev.connection_status !== dev.connection_status) {
+            const eventType: DeviceConnectionEventRecord['eventType'] =
+              dev.connection_status === 'online'
+                ? 'online'
+                : dev.connection_status === 'offline'
+                  ? 'offline'
+                  : 'status_changed';
+            this.connectionEvents.unshift({
+              id: randomUUID(),
+              deviceId: dev.id,
+              routerId: this.config.id,
+              eventType,
+              previousStatus: prev.connection_status,
+              newStatus: dev.connection_status,
+              ipAddress: dev.ip_address,
+              macAddress: dev.mac_address,
+              source: dev.source,
+              reason: dev.evidence.status_reason,
+              occurredAt: syncTimestamp,
+            });
+          }
         }
+      }
+
+      if (newDiscoveredCount >= 10) {
+        await securityEventService.record({
+          category: 'Network Discovery',
+          severity: 'MEDIUM',
+          sourceComponent: 'routerSyncService',
+          description: `${newDiscoveredCount} new devices discovered in a single synchronization cycle.`,
+          detectionRule: 'RULE_UNUSUAL_DEVICE_DISCOVERY (>=10 per sync)',
+          dedupeKey: `unusual_discovery:${this.config.id}`,
+        });
       }
 
       // Detect removed devices (only on successful sync)
@@ -600,6 +649,22 @@ export class RouterSyncService {
       });
 
       logWarn('router:sync_failed', { syncType, reason: msg });
+      await securityEventService.record({
+        category: 'Router Health',
+        severity: 'HIGH',
+        sourceComponent: 'routerSyncService',
+        description: `Router synchronization failed (${syncType}): ${msg}`,
+        detectionRule: 'RULE_UNEXPECTED_ROUTER_DISCONNECT',
+        dedupeKey: `router_sync_fail:${this.config.id}`,
+      });
+      await notificationService.notify({
+        recipientRole: 'admin',
+        category: 'router_sync_failed',
+        severity: 'HIGH',
+        title: 'Router Synchronization Failed',
+        message: `Router '${this.config.routerName}' sync failed: ${msg}`,
+        dedupeKey: `notif_router_fail:${this.config.id}`,
+      });
       this.socketHub?.emitMonitoringStatus({
         routerConnectionStatus: this.config.connectionStatus,
         syncStatus: this.config.syncStatus,

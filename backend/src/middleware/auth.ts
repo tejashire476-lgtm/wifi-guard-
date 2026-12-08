@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { auditService } from '../services/auditService.js';
+import { notificationService } from '../services/notificationService.js';
+import { securityEventService } from '../services/securityEventService.js';
 import type {
   AuthenticatedUser,
   Permission,
@@ -76,6 +78,33 @@ export function createRequireAuth(verifier: TokenVerifierFn) {
         severity: 'warning',
         safeMetadata: { method: req.method, ip: req.ip },
       });
+
+      const failCount = securityEventService.trackFailureAndEvaluateRule(
+        `auth:${req.ip ?? 'unknown'}`,
+        5
+      );
+      const evt = await securityEventService.record({
+        category: 'Authentication',
+        severity: failCount >= 5 ? 'HIGH' : 'LOW',
+        sourceComponent: 'authMiddleware',
+        description: `Invalid access token presented on ${req.method} ${req.path} (recent failures: ${failCount}).`,
+        detectionRule:
+          failCount >= 5
+            ? 'RULE_REPEATED_INVALID_AUTH (>=5 in 10m)'
+            : 'RULE_INVALID_AUTH_REQUEST',
+        dedupeKey: `invalid_auth:${req.ip ?? 'unknown'}:${failCount >= 5 ? 'high' : 'low'}`,
+      });
+      if (evt && failCount >= 5) {
+        await notificationService.notify({
+          recipientRole: 'admin',
+          category: 'repeated_auth_failures',
+          severity: 'HIGH',
+          title: 'Repeated Authentication Failures Detected',
+          message: `${failCount} invalid authentication requests observed within 10 minutes.`,
+          dedupeKey: `notif_auth_fail:${req.ip ?? 'unknown'}`,
+        });
+      }
+
       return next(err);
     }
   };
@@ -103,6 +132,23 @@ export function requireRole(...allowedRoles: UserRole[]) {
           requiredRoles: allowedRoles,
           method: req.method,
         },
+      });
+      await securityEventService.record({
+        category: 'Authorization',
+        severity: 'MEDIUM',
+        sourceComponent: 'rbacMiddleware',
+        relatedUserId: req.user.id,
+        description: `Role '${req.user.role}' attempted restricted endpoint ${req.method} ${req.path}.`,
+        detectionRule: 'RULE_UNAUTHORIZED_ROLE_ACCESS',
+        dedupeKey: `rbac:${req.user.id}:${req.path}`,
+      });
+      await notificationService.notify({
+        recipientRole: 'admin',
+        category: 'unauthorized_api_access',
+        severity: 'MEDIUM',
+        title: 'Unauthorized Role Access Attempt',
+        message: `User ${req.user.email ?? req.user.id} (${req.user.role}) was denied access to ${req.path}.`,
+        dedupeKey: `notif_rbac:${req.user.id}:${req.path}`,
       });
       return next(
         new ForbiddenError(

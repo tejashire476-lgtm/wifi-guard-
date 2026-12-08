@@ -9,8 +9,10 @@ import {
 import { createApiRateLimiter } from './middleware/rateLimiters.js';
 import { createApiRouter } from './routes/apiRouter.js';
 import { verifySupabaseAccessToken } from './services/authService.js';
+import type { NotificationService } from './services/notificationService.js';
 import type { PortalService } from './services/portalService.js';
 import type { RouterSyncService } from './services/routerSyncService.js';
+import type { SecurityEventService } from './services/securityEventService.js';
 import type { TokenVerifierFn } from './types/index.js';
 import { ForbiddenError } from './utils/errors.js';
 
@@ -19,6 +21,8 @@ export interface CreateAppOptions {
   tokenVerifier?: TokenVerifierFn;
   routerService?: RouterSyncService;
   portalService?: PortalService;
+  securityEventService?: SecurityEventService;
+  notificationService?: NotificationService;
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -82,6 +86,8 @@ export function createApp(options: CreateAppOptions = {}) {
       routerIntegrationMode: config.routerIntegrationMode,
       routerService: options.routerService,
       portalService: options.portalService,
+      securityEventService: options.securityEventService,
+      notificationService: options.notificationService,
     })
   );
 

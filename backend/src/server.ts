@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { createApp } from './app.js';
 import { isSupabaseServerConfigured } from './config/env.js';
+import { notificationService } from './services/notificationService.js';
 import { routerSyncService } from './services/routerSyncService.js';
 import { createSocketServer } from './sockets/socketServer.js';
 import { logInfo } from './utils/logger.js';
@@ -15,6 +16,7 @@ const socketHub = createSocketServer({
 });
 
 routerSyncService.attachSocketHub(socketHub);
+notificationService.attachSocketHub(socketHub);
 routerSyncService.startPolling();
 
 httpServer.listen(config.port, () => {

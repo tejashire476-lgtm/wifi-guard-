@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { tryGetSupabaseAdminClient } from '../config/supabase.js';
 import { auditService } from '../services/auditService.js';
+import { notificationService } from '../services/notificationService.js';
 import { routerSyncService } from '../services/routerSyncService.js';
+import { securityEventService } from '../services/securityEventService.js';
 import {
   ConflictError,
   ForbiddenError,
@@ -246,6 +248,22 @@ export class PortalService {
           category: 'Security Alerts',
           severity: 'warning',
         });
+        await securityEventService.record({
+          category: 'Captive Portal',
+          severity: 'HIGH',
+          sourceComponent: 'openndsAuth',
+          description: `Blocked replayed OpenNDS FAS authentication token (${fasCtx.fasTokenHash.slice(0, 12)}...).`,
+          detectionRule: 'RULE_PORTAL_FAS_REPLAY',
+          dedupeKey: `fas_replay:${fasCtx.fasTokenHash}`,
+        });
+        await notificationService.notify({
+          recipientRole: 'admin',
+          category: 'high_severity_security_event',
+          severity: 'HIGH',
+          title: 'OpenNDS FAS Replay Attempt Blocked',
+          message: 'A previously consumed OpenNDS captive portal token was replayed and rejected.',
+          dedupeKey: `notif_fas_replay:${fasCtx.fasTokenHash}`,
+        });
         throw new ConflictError('OpenNDS authentication token has already been used');
       }
       this.consumedFasHashes.add(fasCtx.fasTokenHash);
@@ -398,6 +416,28 @@ export class PortalService {
         category: 'Consent',
         severity: 'info',
       });
+      const portalFails = securityEventService.trackFailureAndEvaluateRule(
+        `portal_reject:${session.networkSessionId}`,
+        3
+      );
+      if (portalFails >= 3) {
+        await securityEventService.record({
+          category: 'Captive Portal',
+          severity: 'HIGH',
+          sourceComponent: 'portalService',
+          description: `Repeated failed/rejected portal consent attempts (${portalFails}) on session ${session.sessionId}.`,
+          detectionRule: 'RULE_PORTAL_FAILED_AUTH_REPEATED (>=3 in 10m)',
+          dedupeKey: `portal_fail:${session.sessionId}`,
+        });
+        await notificationService.notify({
+          recipientRole: 'admin',
+          category: 'repeated_auth_failures',
+          severity: 'HIGH',
+          title: 'Repeated Portal Consent Failures',
+          message: `${portalFails} rejected portal consent submissions detected on session ${session.sessionId.slice(0, 8)}.`,
+          dedupeKey: `notif_portal_fail:${session.sessionId}`,
+        });
+      }
       throw new ValidationError(
         'Explicit acceptance of both Privacy Policy and Network Usage Policy is required'
       );
@@ -488,41 +528,87 @@ export class PortalService {
     };
   }
 
-  public async getConsentHistory(options: { page: number; limit: number }) {
+  public async getConsentHistory(options: {
+    page: number;
+    limit: number;
+    search?: string;
+    policyVersion?: string;
+    from?: string;
+    to?: string;
+  }) {
     const supabase = tryGetSupabaseAdminClient();
     if (supabase) {
-      const start = (options.page - 1) * options.limit;
-      const end = start + options.limit - 1;
-      const { data, count, error } = await supabase
+      let query = supabase
         .from('portal_consents')
         .select(
-          'id, portal_session_id, policy_version, acceptance_status, network_session_id, scope, consented_at',
+          'id, portal_session_id, policy_version, acceptance_status, network_session_id, scope, consented_at, portal_sessions(session_status)',
           { count: 'exact' }
         )
-        .order('consented_at', { ascending: false })
-        .range(start, end);
+        .order('consented_at', { ascending: false });
+
+      if (options.policyVersion) {
+        query = query.eq('policy_version', options.policyVersion);
+      }
+      if (options.from) query = query.gte('consented_at', options.from);
+      if (options.to) query = query.lte('consented_at', options.to);
+
+      const start = (options.page - 1) * options.limit;
+      const end = start + options.limit - 1;
+      const { data, count, error } = await query.range(start, end);
 
       if (!error && data) {
-        return {
-          items: data.map((row) => ({
+        const items = data.map((row) => {
+          const sessRel = row.portal_sessions as
+            | { session_status?: string }
+            | { session_status?: string }[]
+            | null;
+          const sessionStatus = Array.isArray(sessRel)
+            ? (sessRel[0]?.session_status ?? 'unknown')
+            : (sessRel?.session_status ?? 'unknown');
+
+          return {
             consentId: String(row.id),
             portalSessionId: String(row.portal_session_id),
             policyVersion: String(row.policy_version),
             consentTimestamp: String(row.consented_at),
             acceptanceStatus: row.acceptance_status as 'accepted' | 'declined',
             networkSessionId: String(row.network_session_id),
+            sessionStatus,
             scope: 'captive_portal_access_only' as const,
-          })),
-          total: count ?? data.length,
+          };
+        });
+        return {
+          items,
+          total: count ?? items.length,
           source: 'supabase' as const,
         };
       }
     }
 
+    const q = options.search?.trim().toLowerCase() ?? '';
+    const filtered = this.consents
+      .map((c) => ({
+        ...c,
+        sessionStatus: this.sessions.get(c.portalSessionId)?.status ?? 'unknown',
+      }))
+      .filter((c) => {
+        if (options.policyVersion && c.policyVersion !== options.policyVersion) {
+          return false;
+        }
+        if (options.from && c.consentTimestamp < options.from) return false;
+        if (options.to && c.consentTimestamp > options.to) return false;
+        if (!q) return true;
+        return (
+          c.consentId.toLowerCase().includes(q) ||
+          c.portalSessionId.toLowerCase().includes(q) ||
+          c.policyVersion.toLowerCase().includes(q)
+        );
+      });
+
     const start = (options.page - 1) * options.limit;
     return {
-      items: this.consents.slice(start, start + options.limit),
-      total: this.consents.length,
+      items: filtered.slice(start, start + options.limit),
+      total: filtered.length,
       source: 'memory' as const,
     };
   }

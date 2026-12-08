@@ -1,12 +1,16 @@
 import { Router } from 'express';
 import { isSupabaseServerConfigured } from '../config/env.js';
+import { createAnalyticsController } from '../controllers/analyticsController.js';
 import { createAuthController } from '../controllers/authController.js';
 import { devicesController } from '../controllers/devicesController.js';
 import { logsController } from '../controllers/logsController.js';
 import { createMonitoringController } from '../controllers/monitoringController.js';
 import { networkController } from '../controllers/networkController.js';
+import { createNotificationsController } from '../controllers/notificationsController.js';
 import { createPortalController } from '../controllers/portalController.js';
+import { createReportsController } from '../controllers/reportsController.js';
 import { createRouterController } from '../controllers/routerController.js';
+import { createSecurityController } from '../controllers/securityController.js';
 import { usersController } from '../controllers/usersController.js';
 import {
   createRequireAuth,
@@ -14,31 +18,50 @@ import {
   requireRole,
 } from '../middleware/auth.js';
 import { createAuthRateLimiter } from '../middleware/rateLimiters.js';
+import { AnalyticsService } from '../services/analyticsService.js';
 import { MonitoringService } from '../services/monitoringService.js';
+import {
+  type NotificationService,
+  notificationService,
+} from '../services/notificationService.js';
 import type { PortalService } from '../services/portalService.js';
 import { portalService } from '../services/portalService.js';
+import { ReportService } from '../services/reportService.js';
 import type { RouterSyncService } from '../services/routerSyncService.js';
 import { routerSyncService } from '../services/routerSyncService.js';
+import {
+  type SecurityEventService,
+  securityEventService,
+} from '../services/securityEventService.js';
 import type { TokenVerifierFn } from '../types/index.js';
 import {
+  analyticsDateRangeQuerySchema,
+  analyticsDevicesQuerySchema,
   authVerifyBodySchema,
+  consentHistoryQuerySchema,
   dateRangeQuerySchema,
   deviceIdParamSchema,
   dhcpImportBodySchema,
   logIdParamSchema,
   monitoringDeviceIdParamSchema,
   monitoringDevicesQuerySchema,
+  notificationsQuerySchema,
   paginationQuerySchema,
   portalConsentBodySchema,
   portalDisconnectBodySchema,
   portalPolicyUpdateBodySchema,
   portalSessionQuerySchema,
   portalStatusQuerySchema,
+  reportGenerateBodySchema,
   routerConfigUpdateBodySchema,
   searchQuerySchema,
+  securityEventsQuerySchema,
+  securityEventStatusUpdateSchema,
   userRoleUpdateBodySchema,
+  uuidSchema,
   validateRequest,
 } from '../validators/schemas.js';
+import { z } from 'zod';
 
 export function createApiRouter(options: {
   tokenVerifier: TokenVerifierFn;
@@ -47,6 +70,8 @@ export function createApiRouter(options: {
   routerIntegrationMode: string;
   routerService?: RouterSyncService;
   portalService?: PortalService;
+  securityEventService?: SecurityEventService;
+  notificationService?: NotificationService;
 }) {
   const router = Router();
   const requireAuth = createRequireAuth(options.tokenVerifier);
@@ -55,9 +80,25 @@ export function createApiRouter(options: {
   const routerController = createRouterController(activeRouterService);
   const activePortalService = options.portalService ?? portalService;
   const portalController = createPortalController(activePortalService);
+  const activeSecurityEvents =
+    options.securityEventService ?? securityEventService;
+  const activeNotifications =
+    options.notificationService ?? notificationService;
+  const analyticsService = new AnalyticsService(
+    activeRouterService,
+    activeSecurityEvents,
+    activePortalService
+  );
+  const reportService = new ReportService(analyticsService, activeSecurityEvents);
+
   const monitoringController = createMonitoringController(
     new MonitoringService(activeRouterService, activePortalService)
   );
+  const analyticsController = createAnalyticsController(analyticsService);
+  const securityController = createSecurityController(activeSecurityEvents);
+  const notificationsController = createNotificationsController(activeNotifications);
+  const reportsController = createReportsController(reportService);
+  const uuidIdParamSchema = z.object({ id: uuidSchema });
   const authLimiter = createAuthRateLimiter({
     windowMs: options.rateLimitWindowMs,
     max: options.authRateLimitMax,
@@ -260,7 +301,7 @@ export function createApiRouter(options: {
     requireAuth,
     requireRole('admin'),
     requirePermission('audit:read'),
-    validateRequest({ query: paginationQuerySchema }),
+    validateRequest({ query: consentHistoryQuerySchema }),
     portalController.getConsentHistory
   );
 
@@ -306,6 +347,100 @@ export function createApiRouter(options: {
     requireAuth,
     requirePermission('network:statistics'),
     monitoringController.statistics
+  );
+
+  // Phase 8: Network Analytics, Security Events, Notifications & Reports
+  router.get(
+    '/analytics/overview',
+    requireAuth,
+    requirePermission('dashboard:read'),
+    validateRequest({ query: analyticsDateRangeQuerySchema }),
+    analyticsController.overview
+  );
+  router.get(
+    '/analytics/traffic',
+    requireAuth,
+    requirePermission('network:statistics'),
+    validateRequest({ query: analyticsDateRangeQuerySchema }),
+    analyticsController.traffic
+  );
+  router.get(
+    '/analytics/devices',
+    requireAuth,
+    requirePermission('devices:read'),
+    validateRequest({ query: analyticsDevicesQuerySchema }),
+    analyticsController.devices
+  );
+  router.get(
+    '/analytics/connections',
+    requireAuth,
+    requirePermission('devices:history'),
+    validateRequest({ query: dateRangeQuerySchema }),
+    analyticsController.connections
+  );
+
+  router.get(
+    '/security/events',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('logs:read'),
+    validateRequest({ query: securityEventsQuerySchema }),
+    securityController.listEvents
+  );
+  router.get(
+    '/security/events/:id',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('logs:read'),
+    validateRequest({ params: uuidIdParamSchema }),
+    securityController.getEventById
+  );
+  router.patch(
+    '/security/events/:id/status',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('logs:read'),
+    validateRequest({
+      params: uuidIdParamSchema,
+      body: securityEventStatusUpdateSchema,
+    }),
+    securityController.updateEventStatus
+  );
+
+  router.get(
+    '/notifications',
+    requireAuth,
+    requirePermission('dashboard:read'),
+    validateRequest({ query: notificationsQuerySchema }),
+    notificationsController.list
+  );
+  router.patch(
+    '/notifications/:id/read',
+    requireAuth,
+    requirePermission('dashboard:read'),
+    validateRequest({ params: uuidIdParamSchema }),
+    notificationsController.markRead
+  );
+
+  router.post(
+    '/reports/generate',
+    requireAuth,
+    requireRole('admin', 'network_operator'),
+    validateRequest({ body: reportGenerateBodySchema }),
+    reportsController.generate
+  );
+  router.get(
+    '/reports',
+    requireAuth,
+    requireRole('admin', 'network_operator'),
+    reportsController.list
+  );
+  router.get(
+    '/reports/:id/download',
+    requireAuth,
+    requireRole('admin', 'network_operator'),
+    validateRequest({ params: uuidIdParamSchema }),
+    reportsController.download
   );
 
   return router;

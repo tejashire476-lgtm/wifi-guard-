@@ -123,7 +123,14 @@ export function createPortalController(service: PortalService) {
       next: NextFunction
     ) => {
       try {
-        const query = getValidatedQuery<{ page: number; limit: number }>(req);
+        const query = getValidatedQuery<{
+          page: number;
+          limit: number;
+          search?: string;
+          policyVersion?: string;
+          from?: string;
+          to?: string;
+        }>(req);
         const history = await service.getConsentHistory(query);
         return res.status(200).json({ success: true, data: history });
       } catch (err) {
