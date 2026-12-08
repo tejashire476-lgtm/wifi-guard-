@@ -19,7 +19,7 @@ import { SettingsPage } from './pages/SettingsPage';
 export function App() {
   return (
     <SupabaseAuthProvider>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <CloudAuthModal />
         <Routes>
           <Route path="/portal" element={<GuestPortalPage />} />

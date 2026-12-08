@@ -44,7 +44,20 @@ Verify:
 
 ---
 
-## 4. Deploying Frontend (`Netlify`)
+## 4. Deploying Frontend (`GitHub Pages` CI/CD or `Netlify`)
+
+### Option A: Automatic GitHub Pages Deployment (`.github/workflows/deploy.yml`)
+Every push to `main` runs backend verification, builds `frontend/` with `VITE_BASE_PATH=/wifi-guard-/`, copies `index.html` to `404.html` for React Router SPA fallback, and publishes automatically to:
+- `https://tejashire476-lgtm.github.io/wifi-guard-/`
+
+Configure Repository **Variables** under **GitHub Repo -> Settings -> Secrets and variables -> Actions -> Variables**:
+- `VITE_SUPABASE_PUBLISHABLE_KEY` (public publishable key only)
+- `VITE_API_BASE_URL` = `https://<your-deployed-backend-domain>`
+- `VITE_WS_URL` = `https://<your-deployed-backend-domain>`
+
+*(GitHub Pages hosts static SPA files only — the Express + Socket.IO backend and Supabase database must run separately on Render/Docker and Supabase Cloud.)*
+
+### Option B: Netlify (`netlify.toml`)
 1. Configure Netlify base directory as `frontend`, build command `npm run build`, publish directory `dist` (preconfigured in `netlify.toml`).
 2. Set public environment variables in Netlify Site Settings -> Environment Variables:
    - `VITE_SUPABASE_URL=https://nmgkxsqbnguxxujsfbaz.supabase.co`
@@ -71,7 +84,7 @@ Verify:
    cd android
    .\gradlew.bat assembleRelease
    ```
-   Output: `android/app/build/outputs/apk/release/app-release.apk`. Release builds force `isDebuggable = false`, `isMinifyEnabled = true`, and `cleartextTrafficPermitted="false"`.
+   Output: `android/app/build/outputs/apk/release/app-release.apk`. Notice release builds force `isDebuggable = false`, `isMinifyEnabled = true`, and `cleartextTrafficPermitted="false"`.
 
 ---
 
@@ -79,3 +92,4 @@ Verify:
 - **Supported Compatibility Criteria:** OpenWrt 22.03+ / 23.05+ routers supporting `uhttpd-mod-ubus` (`https`) or SSH key access (`BatchMode=yes` with pinned `known_hosts`), plus `opennds` package for captive portal FAS integration.
 - **No Unapproved Firmware Changes:** Router firmware/firewall configuration must be applied manually by the authorized network administrator ([ROUTER_SETUP.md](ROUTER_SETUP.md), [OPENNDS_SETUP_AND_ROLLBACK.md](OPENNDS_SETUP_AND_ROLLBACK.md)).
 - **Safe Test Setup Without Physical Hardware:** Use `ROUTER_INTEGRATION_MODE=local_os_discovery` or `standard_router` + `POST /api/router/dhcp-import`, and OpenNDS local preview (`GET /api/portal/status?initPreview=true`) for staging verification.
+
