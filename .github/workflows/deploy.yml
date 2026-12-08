@@ -90,17 +90,27 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-frontend
     steps:
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
 
   trigger-backend-deploy:
-    name: Trigger Persistent Backend Deploy Hook (Render / Container)
+    name: Trigger Persistent Backend Deploy Hook (Optional)
     runs-on: ubuntu-latest
     needs: verify-backend
-    if: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
     steps:
-      - name: Trigger backend deploy webhook
+      - name: Trigger Render / Container Deploy Hook if configured
         env:
           HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-        run: curl -fsSL -X POST "$HOOK_URL"
+        run: |
+          if [ -n "$HOOK_URL" ]; then
+            curl -fsSL -X POST "$HOOK_URL"
+            echo "Triggered persistent backend deploy hook."
+          else
+            echo "RENDER_DEPLOY_HOOK_URL secret is not configured yet; skipping remote backend webhook."
+          fi
