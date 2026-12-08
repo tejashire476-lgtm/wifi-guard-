@@ -111,6 +111,45 @@ export const dhcpImportBodySchema = z
   })
   .strict();
 
+export const portalStatusQuerySchema = z.object({
+  fas: z.string().trim().max(4096).optional(),
+  iv: z.string().trim().max(128).optional(),
+  tok: z.string().trim().max(256).optional(),
+  hid: z.string().trim().max(128).optional(),
+  initPreview: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
+});
+
+export const portalSessionQuerySchema = z.object({
+  sessionId: uuidSchema.optional(),
+});
+
+export const portalConsentBodySchema = z
+  .object({
+    accepted: z.boolean(),
+    privacyPolicyAccepted: z.boolean(),
+    usagePolicyAccepted: z.boolean(),
+    policyVersion: z.string().trim().min(1).max(32),
+    portalSessionId: uuidSchema.optional(),
+  })
+  .strict();
+
+export const portalDisconnectBodySchema = z
+  .object({
+    portalSessionId: uuidSchema.optional(),
+  })
+  .strict();
+
+export const portalPolicyUpdateBodySchema = z
+  .object({
+    policyVersion: z.string().trim().min(1).max(32).optional(),
+    welcomeMessage: z.string().trim().min(10).max(500).optional(),
+    adminContact: z.string().trim().min(3).max(200).optional(),
+  })
+  .strict();
+
 export function validateRequest(schemas: {
   body?: ZodSchema;
   query?: ZodSchema;

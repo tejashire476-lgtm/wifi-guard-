@@ -246,3 +246,167 @@ export function updateRouterConfiguration(
     body: patch,
   });
 }
+
+export interface PortalPolicyDocument {
+  id: string;
+  policyVersion: string;
+  networkName: string;
+  welcomeMessage: string;
+  adminContact: string;
+  retentionDisclosure: string;
+  privacyPolicy: {
+    collectedInformation: string[];
+    purposeOfCollection: string;
+    retentionNotice: string;
+    accessScope: string;
+    userRightsAndRequests: string;
+    administratorContact: string;
+  };
+  networkUsagePolicy: {
+    authorizedUse: string;
+    prohibitedActivities: string[];
+    abusePrevention: string;
+    monitoringDisclosure: string;
+    fairUsage: string;
+    acceptableDeviceUsage: string;
+    terminationConditions: string;
+  };
+  updatedAt: string;
+}
+
+export interface PortalSessionRecord {
+  sessionId: string;
+  networkSessionId: string;
+  networkName: string;
+  status:
+    | 'pending_consent'
+    | 'authenticated'
+    | 'disconnected'
+    | 'expired'
+    | 'rejected';
+  openndsVerified: boolean;
+  gatewayAuthUrl: string | null;
+  policyVersion: string;
+  consentRecorded: boolean;
+  createdAt: string;
+  expiresAt: string;
+  disconnectedAt: string | null;
+}
+
+export interface PortalConsentRecord {
+  consentId: string;
+  portalSessionId: string;
+  policyVersion: string;
+  consentTimestamp: string;
+  acceptanceStatus: 'accepted' | 'declined';
+  networkSessionId: string;
+  scope: 'captive_portal_access_only';
+}
+
+export async function fetchPortalStatus(options: {
+  queryParams?: URLSearchParams;
+  portalToken?: string | null;
+}) {
+  const qs = options.queryParams?.toString();
+  const url = `${BACKEND_API_BASE_URL}/api/portal/status${qs ? `?${qs}` : ''}`;
+  const headers: Record<string, string> = {};
+  if (options.portalToken) {
+    headers['x-portal-token'] = options.portalToken;
+  }
+  const res = await fetch(url, { headers });
+  const payload = (await res.json()) as {
+    success?: boolean;
+    data?: {
+      networkName: string;
+      openndsConfigured: boolean;
+      openndsStatus: string;
+      session: PortalSessionRecord | null;
+      portalSessionToken: string | null;
+    };
+    error?: { code?: string; message?: string };
+  };
+  if (!res.ok || !payload.success || !payload.data) {
+    throw new BackendApiError(
+      res.status,
+      payload.error?.code ?? 'PORTAL_STATUS_ERROR',
+      payload.error?.message ?? 'Unable to load portal status'
+    );
+  }
+  return payload.data;
+}
+
+export function fetchPortalPolicies() {
+  return requestJson<PortalPolicyDocument>('/api/portal/policies');
+}
+
+export async function submitPortalConsent(
+  portalToken: string,
+  body: {
+    accepted: boolean;
+    privacyPolicyAccepted: boolean;
+    usagePolicyAccepted: boolean;
+    policyVersion: string;
+    portalSessionId?: string;
+  }
+) {
+  const res = await fetch(`${BACKEND_API_BASE_URL}/api/portal/consent`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-portal-token': portalToken,
+    },
+    body: JSON.stringify(body),
+  });
+  const payload = (await res.json()) as {
+    success?: boolean;
+    data?: {
+      consent: PortalConsentRecord;
+      session: PortalSessionRecord;
+      note: string;
+    };
+    error?: { code?: string; message?: string };
+  };
+  if (!res.ok || !payload.success || !payload.data) {
+    throw new BackendApiError(
+      res.status,
+      payload.error?.code ?? 'PORTAL_CONSENT_ERROR',
+      payload.error?.message ?? 'Consent submission failed'
+    );
+  }
+  return payload.data;
+}
+
+export async function disconnectPortalSession(
+  portalToken: string,
+  portalSessionId?: string
+) {
+  const res = await fetch(`${BACKEND_API_BASE_URL}/api/portal/disconnect`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-portal-token': portalToken,
+    },
+    body: JSON.stringify({ portalSessionId }),
+  });
+  const payload = (await res.json()) as {
+    success?: boolean;
+    data?: { session: PortalSessionRecord; message: string };
+    error?: { code?: string; message?: string };
+  };
+  if (!res.ok || !payload.success || !payload.data) {
+    throw new BackendApiError(
+      res.status,
+      payload.error?.code ?? 'PORTAL_DISCONNECT_ERROR',
+      payload.error?.message ?? 'Disconnect failed'
+    );
+  }
+  return payload.data;
+}
+
+export function fetchPortalConsentHistory(accessToken: string) {
+  return requestJson<{
+    items: PortalConsentRecord[];
+    total: number;
+    source: string;
+  }>('/api/portal/consent-history', { accessToken });
+}

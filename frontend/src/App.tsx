@@ -8,8 +8,10 @@ import { ConnectedDevicesPage } from './pages/ConnectedDevicesPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DeviceDetailsPage } from './pages/DeviceDetailsPage';
 import { DeviceSessionsPage } from './pages/DeviceSessionsPage';
+import { GuestPortalPage } from './pages/GuestPortalPage';
 import { NetworkAnalyticsPage } from './pages/NetworkAnalyticsPage';
 import { NetworkManagementPage } from './pages/NetworkManagementPage';
+import { PortalPolicyViewPage } from './pages/PortalPolicyViewPage';
 import { RemoteSupportPage } from './pages/RemoteSupportPage';
 import { SecurityLogsPage } from './pages/SecurityLogsPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -20,6 +22,15 @@ export function App() {
       <BrowserRouter>
         <CloudAuthModal />
         <Routes>
+          <Route path="/portal" element={<GuestPortalPage />} />
+          <Route
+            path="/portal/privacy"
+            element={<PortalPolicyViewPage type="privacy" />}
+          />
+          <Route
+            path="/portal/usage"
+            element={<PortalPolicyViewPage type="usage" />}
+          />
           <Route element={<AppLayout />}>
             <Route index element={<DashboardPage />} />
             <Route path="devices" element={<ConnectedDevicesPage />} />

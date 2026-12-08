@@ -4,6 +4,7 @@ import { createAuthController } from '../controllers/authController.js';
 import { devicesController } from '../controllers/devicesController.js';
 import { logsController } from '../controllers/logsController.js';
 import { networkController } from '../controllers/networkController.js';
+import { createPortalController } from '../controllers/portalController.js';
 import { createRouterController } from '../controllers/routerController.js';
 import { usersController } from '../controllers/usersController.js';
 import {
@@ -12,6 +13,8 @@ import {
   requireRole,
 } from '../middleware/auth.js';
 import { createAuthRateLimiter } from '../middleware/rateLimiters.js';
+import type { PortalService } from '../services/portalService.js';
+import { portalService } from '../services/portalService.js';
 import type { RouterSyncService } from '../services/routerSyncService.js';
 import { routerSyncService } from '../services/routerSyncService.js';
 import type { TokenVerifierFn } from '../types/index.js';
@@ -21,6 +24,12 @@ import {
   deviceIdParamSchema,
   dhcpImportBodySchema,
   logIdParamSchema,
+  paginationQuerySchema,
+  portalConsentBodySchema,
+  portalDisconnectBodySchema,
+  portalPolicyUpdateBodySchema,
+  portalSessionQuerySchema,
+  portalStatusQuerySchema,
   routerConfigUpdateBodySchema,
   searchQuerySchema,
   userRoleUpdateBodySchema,
@@ -33,12 +42,15 @@ export function createApiRouter(options: {
   rateLimitWindowMs: number;
   routerIntegrationMode: string;
   routerService?: RouterSyncService;
+  portalService?: PortalService;
 }) {
   const router = Router();
   const requireAuth = createRequireAuth(options.tokenVerifier);
   const authController = createAuthController(options.tokenVerifier);
   const activeRouterService = options.routerService ?? routerSyncService;
   const routerController = createRouterController(activeRouterService);
+  const activePortalService = options.portalService ?? portalService;
+  const portalController = createPortalController(activePortalService);
   const authLimiter = createAuthRateLimiter({
     windowMs: options.rateLimitWindowMs,
     max: options.authRateLimitMax,
@@ -201,6 +213,48 @@ export function createApiRouter(options: {
     requireAuth,
     requirePermission('devices:read'),
     routerController.sync
+  );
+
+  // Phase 6: Captive Portal (OpenNDS FAS & Guest Session Endpoints)
+  router.get(
+    '/portal/status',
+    authLimiter,
+    validateRequest({ query: portalStatusQuerySchema }),
+    portalController.getStatus
+  );
+  router.get('/portal/policies', portalController.getPolicies);
+  router.put(
+    '/portal/policies',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('network:manage'),
+    validateRequest({ body: portalPolicyUpdateBodySchema }),
+    portalController.updatePolicies
+  );
+  router.post(
+    '/portal/consent',
+    authLimiter,
+    validateRequest({ body: portalConsentBodySchema }),
+    portalController.submitConsent
+  );
+  router.get(
+    '/portal/session',
+    validateRequest({ query: portalSessionQuerySchema }),
+    portalController.getSession
+  );
+  router.post(
+    '/portal/disconnect',
+    authLimiter,
+    validateRequest({ body: portalDisconnectBodySchema }),
+    portalController.disconnect
+  );
+  router.get(
+    '/portal/consent-history',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('audit:read'),
+    validateRequest({ query: paginationQuerySchema }),
+    portalController.getConsentHistory
   );
 
   return router;

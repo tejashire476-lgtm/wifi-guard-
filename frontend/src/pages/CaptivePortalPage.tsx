@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { CheckCircle2, Eye, Save, ShieldAlert, ShieldCheck, Wifi, XCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { CheckCircle2, ExternalLink, Eye, Save, ShieldAlert, ShieldCheck, Wifi, XCircle } from 'lucide-react';
 import { DemoBanner } from '../components/DemoBanner';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
@@ -7,13 +8,17 @@ import { useSupabaseAuth } from '../context/SupabaseAuthContext';
 import { DEFAULT_PORTAL_CONFIG, DEMO_NETWORKS } from '../data/demoData';
 import { useCloudResource } from '../hooks/useCloudResource';
 import {
+  fetchPortalConsentHistory,
+  type PortalConsentRecord,
+} from '../services/backendApiClient';
+import {
   fetchWifiNetworks,
   savePortalConfigToNetwork,
 } from '../services/supabaseDataService';
 import type { CaptivePortalConfig } from '../types';
 
 export function CaptivePortalPage() {
-  const { user, isConfigured } = useSupabaseAuth();
+  const { user, session, isConfigured, backendOnline } = useSupabaseAuth();
   const { data: networks, isLive } = useCloudResource(
     fetchWifiNetworks,
     DEMO_NETWORKS
@@ -26,6 +31,25 @@ export function CaptivePortalPage() {
   >('idle');
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [consentHistory, setConsentHistory] = useState<PortalConsentRecord[]>([]);
+
+  useEffect(() => {
+    if (!session?.access_token || !backendOnline) {
+      setConsentHistory([]);
+      return;
+    }
+    let active = true;
+    void fetchPortalConsentHistory(session.access_token)
+      .then((res) => {
+        if (active) setConsentHistory(res.items);
+      })
+      .catch(() => {
+        if (active) setConsentHistory([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session?.access_token, backendOnline]);
 
   const activeNetworkId = selectedNetworkId || networks[0]?.id || '';
 
@@ -65,8 +89,15 @@ export function CaptivePortalPage() {
         title="Captive Portal Configuration"
         subtitle="Configure OpenNDS visitor consent disclosure, policy versioning, and live preview."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge label={`Policy ${config.policyVersion}`} tone="blue" />
+            <Link
+              to="/portal"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-400/12 px-3 py-2 text-xs font-semibold text-sky-300 hover:bg-sky-400/20"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Open Guest Portal
+            </Link>
             <button
               type="button"
               disabled={saving}
@@ -351,6 +382,61 @@ export function CaptivePortalPage() {
           </div>
         </section>
       </div>
+
+      {/* Admin Portal Consent History (Loaded from GET /api/portal/consent-history) */}
+      <section className="wg-panel rounded-xl p-5">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-white">
+              Recorded Portal Consents (Admin Only)
+            </h2>
+            <p className="text-xs text-slate-400">
+              Minimum consent records returned by `GET /api/portal/consent-history`
+            </p>
+          </div>
+          <StatusBadge label={`${consentHistory.length} records`} tone="blue" />
+        </div>
+        {consentHistory.length === 0 ? (
+          <p className="text-xs text-slate-400">
+            No portal consent submissions recorded in this session yet (or sign in as Admin with backend running).
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-xs">
+              <thead className="border-b border-slate-800 text-[11px] uppercase text-slate-400">
+                <tr>
+                  <th className="py-2 pr-4">Consent ID</th>
+                  <th className="py-2 pr-4">Portal Session</th>
+                  <th className="py-2 pr-4">Policy Version</th>
+                  <th className="py-2 pr-4">Status</th>
+                  <th className="py-2">Timestamp</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {consentHistory.map((item) => (
+                  <tr key={item.consentId}>
+                    <td className="py-2.5 pr-4 font-mono text-sky-300">
+                      {item.consentId}
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono text-slate-300">
+                      {item.portalSessionId}
+                    </td>
+                    <td className="py-2.5 pr-4 font-mono text-emerald-300">
+                      {item.policyVersion}
+                    </td>
+                    <td className="py-2.5 pr-4">
+                      <StatusBadge label={item.acceptanceStatus} tone="green" />
+                    </td>
+                    <td className="py-2.5 font-mono text-slate-400">
+                      {item.consentTimestamp}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }
