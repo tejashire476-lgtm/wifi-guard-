@@ -64,9 +64,11 @@ flowchart LR
 
 ## Screenshots
 
-No fabricated screenshots are committed in this repository. Once running locally or deployed with Supabase credentials and backend connectivity, screenshots can be captured from:
-- Overview, Connected Devices, Network Management, Captive Portal, Network Analytics, Security Logs & Audit Dashboard, Android Pairing, and Remote Support views.
-- Android Companion Screens (`Splash`, `Login`, `Home Dashboard`, `Device Info`, `Battery`, `Storage`, `Network`, `Permissions`, `QR Scanner`, `Paired Devices`, `Active Support Session`).
+### Live Device Monitoring Dashboard (`Overview`)
+![WiFi Guard Live Device Monitoring Dashboard](docs/screenshots/dashboard-overview.jpg)
+
+### Device Sessions & Consent Record Tracking
+![WiFi Guard Device Sessions View](docs/screenshots/device-sessions.jpg)
 
 ---
 
