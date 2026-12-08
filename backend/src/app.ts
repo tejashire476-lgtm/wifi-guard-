@@ -1,7 +1,11 @@
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
-import { getServerConfig, type ServerConfig } from './config/env.js';
+import {
+  getServerConfig,
+  isSupabaseServerConfigured,
+  type ServerConfig,
+} from './config/env.js';
 import {
   createErrorHandler,
   notFoundHandler,
@@ -86,6 +90,21 @@ export function createApp(options: CreateAppOptions = {}) {
   // Request size limits to prevent oversized payload attacks
   app.use(express.json({ limit: config.bodyLimit }));
   app.use(express.urlencoded({ extended: false, limit: config.bodyLimit }));
+
+  // Root Health Check Endpoint (safe status for load balancers & containers)
+  app.get('/health', (_req, res) => {
+    res.status(200).json({
+      success: true,
+      data: {
+        status: 'ok',
+        service: 'wifi-guard-backend',
+        environment: config.nodeEnv,
+        supabaseConfigured: isSupabaseServerConfigured(),
+        uptimeSeconds: Math.floor(process.uptime()),
+        timestamp: new Date().toISOString(),
+      },
+    });
+  });
 
   // Global API Rate Limiting
   app.use(

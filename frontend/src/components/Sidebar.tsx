@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import {
   Activity,
   BarChart3,
@@ -34,6 +35,15 @@ interface SidebarProps {
 }
 
 export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseMobile();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileOpen, onCloseMobile]);
+
   const navContent = (
     <div className="flex h-full flex-col border-r border-sky-400/15 bg-[#060b18]/95 backdrop-blur-md">
       <div className="flex h-16 items-center justify-between border-b border-slate-800/80 px-5">

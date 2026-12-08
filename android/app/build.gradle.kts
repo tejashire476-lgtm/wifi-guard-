@@ -52,10 +52,35 @@ android {
         )
     }
 
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.exists()) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            create("release") {
+                val relStorePath = keystoreProps.getProperty("storeFile")?.trim().orEmpty()
+                if (relStorePath.isNotEmpty()) {
+                    storeFile = rootProject.file(relStorePath)
+                }
+                storePassword = keystoreProps.getProperty("storePassword")?.trim()
+                keyAlias = keystoreProps.getProperty("keyAlias")?.trim()
+                keyPassword = keystoreProps.getProperty("keyPassword")?.trim()
+            }
+        }
+    }
+
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
+            if (keystorePropsFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

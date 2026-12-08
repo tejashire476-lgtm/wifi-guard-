@@ -14,8 +14,8 @@ export function AppLayout() {
         <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6">
           <Outlet />
         </main>
-        <footer className="border-t border-slate-800/70 px-6 py-3 text-center text-[11px] text-slate-500">
-          WiFi Guard — Smart Wi-Fi Monitoring &amp; Authorized Device Management · Phase 2 Frontend Preview (Sample Data Only)
+        <footer className="border-t border-slate-800/70 px-4 py-3 text-center text-[11px] text-slate-400 sm:px-6">
+          WiFi Guard — Network Visibility. Device Security. User-Controlled Protection.
         </footer>
       </div>
     </div>

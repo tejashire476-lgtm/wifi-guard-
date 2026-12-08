@@ -85,8 +85,15 @@ describe('WiFi Guard Backend - Security, Auth, RBAC, Validation, Audit & WebSock
     }).app;
   }
 
-  it('exposes public /api/health with security headers and honest configuration status', async () => {
+  it('exposes public /health and /api/health with security headers and zero leaked secrets', async () => {
     const app = buildTestApp();
+    const rootHealth = await request(app).get('/health');
+    expect(rootHealth.status).toBe(200);
+    expect(rootHealth.body.success).toBe(true);
+    expect(rootHealth.body.data.status).toBe('ok');
+    expect(typeof rootHealth.body.data.uptimeSeconds).toBe('number');
+    expect(JSON.stringify(rootHealth.body)).not.toContain('SECRET_KEY');
+
     const res = await request(app).get('/api/health');
 
     expect(res.status).toBe(200);

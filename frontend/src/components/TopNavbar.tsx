@@ -212,6 +212,7 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
               }}
               className="relative rounded-lg border border-slate-800 bg-slate-900/80 p-2 text-slate-300 transition hover:border-sky-400/40 hover:text-white"
               aria-label="Toggle notifications"
+              aria-expanded={notifOpen}
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
@@ -222,7 +223,7 @@ export function TopNavbar({ onOpenMobileMenu }: TopNavbarProps) {
             </button>
 
             {notifOpen && (
-              <div className="wg-panel absolute right-0 mt-2 w-80 rounded-xl p-3 shadow-2xl">
+              <div className="wg-panel absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl p-3 shadow-2xl">
                 <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                   <span className="text-xs font-semibold text-white">
                     Notifications
