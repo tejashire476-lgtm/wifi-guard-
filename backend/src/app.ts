@@ -10,6 +10,7 @@ import { createApiRateLimiter } from './middleware/rateLimiters.js';
 import { createApiRouter } from './routes/apiRouter.js';
 import { verifySupabaseAccessToken } from './services/authService.js';
 import type { NotificationService } from './services/notificationService.js';
+import type { MobileDeviceService } from './services/mobileDeviceService.js';
 import type { PortalService } from './services/portalService.js';
 import type { RouterSyncService } from './services/routerSyncService.js';
 import type { SecurityEventService } from './services/securityEventService.js';
@@ -23,6 +24,7 @@ export interface CreateAppOptions {
   portalService?: PortalService;
   securityEventService?: SecurityEventService;
   notificationService?: NotificationService;
+  mobileDeviceService?: MobileDeviceService;
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -88,6 +90,7 @@ export function createApp(options: CreateAppOptions = {}) {
       portalService: options.portalService,
       securityEventService: options.securityEventService,
       notificationService: options.notificationService,
+      mobileDeviceService: options.mobileDeviceService,
     })
   );
 

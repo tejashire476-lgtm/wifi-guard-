@@ -5,6 +5,7 @@ import { createAuthController } from '../controllers/authController.js';
 import { devicesController } from '../controllers/devicesController.js';
 import { logsController } from '../controllers/logsController.js';
 import { createMonitoringController } from '../controllers/monitoringController.js';
+import { createMobileController } from '../controllers/mobileController.js';
 import { networkController } from '../controllers/networkController.js';
 import { createNotificationsController } from '../controllers/notificationsController.js';
 import { createPortalController } from '../controllers/portalController.js';
@@ -19,6 +20,10 @@ import {
 } from '../middleware/auth.js';
 import { createAuthRateLimiter } from '../middleware/rateLimiters.js';
 import { AnalyticsService } from '../services/analyticsService.js';
+import {
+  type MobileDeviceService,
+  mobileDeviceService,
+} from '../services/mobileDeviceService.js';
 import { MonitoringService } from '../services/monitoringService.js';
 import {
   type NotificationService,
@@ -43,6 +48,11 @@ import {
   deviceIdParamSchema,
   dhcpImportBodySchema,
   logIdParamSchema,
+  mobileDeviceQuerySchema,
+  mobileHistoryQuerySchema,
+  mobileRegisterBodySchema,
+  mobileStatusUpdateBodySchema,
+  mobileSyncBodySchema,
   monitoringDeviceIdParamSchema,
   monitoringDevicesQuerySchema,
   notificationsQuerySchema,
@@ -72,6 +82,7 @@ export function createApiRouter(options: {
   portalService?: PortalService;
   securityEventService?: SecurityEventService;
   notificationService?: NotificationService;
+  mobileDeviceService?: MobileDeviceService;
 }) {
   const router = Router();
   const requireAuth = createRequireAuth(options.tokenVerifier);
@@ -98,6 +109,13 @@ export function createApiRouter(options: {
   const securityController = createSecurityController(activeSecurityEvents);
   const notificationsController = createNotificationsController(activeNotifications);
   const reportsController = createReportsController(reportService);
+  const activeMobileService =
+    options.mobileDeviceService ?? mobileDeviceService;
+  const mobileController = createMobileController(activeMobileService);
+  const mobileWriteLimiter = createAuthRateLimiter({
+    windowMs: options.rateLimitWindowMs,
+    max: Math.max(options.authRateLimitMax * 2, 40),
+  });
   const uuidIdParamSchema = z.object({ id: uuidSchema });
   const authLimiter = createAuthRateLimiter({
     windowMs: options.rateLimitWindowMs,
@@ -441,6 +459,54 @@ export function createApiRouter(options: {
     requireRole('admin', 'network_operator'),
     validateRequest({ params: uuidIdParamSchema }),
     reportsController.download
+  );
+
+  // Phase 9: Android Companion Mobile Device Endpoints
+  router.post(
+    '/mobile/register',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({ body: mobileRegisterBodySchema }),
+    mobileController.register
+  );
+  router.get(
+    '/mobile/device',
+    requireAuth,
+    validateRequest({ query: mobileDeviceQuerySchema }),
+    mobileController.getDevice
+  );
+  router.get(
+    '/mobile/device/status',
+    requireAuth,
+    validateRequest({ query: mobileDeviceQuerySchema }),
+    mobileController.getStatus
+  );
+  router.patch(
+    '/mobile/device/status',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({ body: mobileStatusUpdateBodySchema }),
+    mobileController.updateStatus
+  );
+  router.post(
+    '/mobile/device/sync',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({ body: mobileSyncBodySchema }),
+    mobileController.sync
+  );
+  router.delete(
+    '/mobile/device/registration',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({ query: mobileDeviceQuerySchema }),
+    mobileController.deregister
+  );
+  router.get(
+    '/mobile/device/history',
+    requireAuth,
+    validateRequest({ query: mobileHistoryQuerySchema }),
+    mobileController.getHistory
   );
 
   return router;

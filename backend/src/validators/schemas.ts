@@ -259,6 +259,108 @@ export const reportGenerateBodySchema = z
   })
   .strict();
 
+const mobileRegistrationIdSchema = z
+  .string()
+  .trim()
+  .min(8, 'registrationId must be at least 8 characters')
+  .max(128, 'registrationId must not exceed 128 characters')
+  .regex(/^[A-Za-z0-9_-]+$/, 'registrationId contains invalid characters');
+
+const mobileTelemetryFields = {
+  batteryLevel: z.coerce.number().int().min(0).max(100).nullable().optional(),
+  chargingStatus: z
+    .enum(['charging', 'discharging', 'full', 'not_charging', 'unknown'])
+    .nullable()
+    .optional(),
+  batteryHealth: z
+    .string()
+    .trim()
+    .max(40)
+    .regex(NO_CONTROL_CHARS)
+    .nullable()
+    .optional(),
+  availableStorage: z.coerce.number().int().min(0).nullable().optional(),
+  totalStorage: z.coerce.number().int().min(0).nullable().optional(),
+  networkStatus: z
+    .enum(['connected', 'disconnected', 'unknown'])
+    .nullable()
+    .optional(),
+  connectionType: z
+    .enum(['wifi', 'cellular', 'ethernet', 'none', 'unknown'])
+    .nullable()
+    .optional(),
+  internetAvailable: z.boolean().nullable().optional(),
+};
+
+export const mobileRegisterBodySchema = z
+  .object({
+    registrationId: mobileRegistrationIdSchema,
+    manufacturer: z.string().trim().min(1).max(80).regex(NO_CONTROL_CHARS),
+    model: z.string().trim().min(1).max(80).regex(NO_CONTROL_CHARS),
+    androidVersion: z.string().trim().min(1).max(32).regex(NO_CONTROL_CHARS),
+    sdkVersion: z.coerce.number().int().min(1).max(99).nullable().optional(),
+    appVersion: z.string().trim().min(1).max(40).regex(NO_CONTROL_CHARS),
+    userApproved: z.boolean(),
+    telemetry: z.object(mobileTelemetryFields).strict().optional(),
+  })
+  .strict();
+
+export const mobileDeviceQuerySchema = z.object({
+  registrationId: mobileRegistrationIdSchema.optional(),
+  userId: uuidSchema.optional(),
+});
+
+export const mobileStatusUpdateBodySchema = z
+  .object({
+    registrationId: mobileRegistrationIdSchema.optional(),
+    androidVersion: z
+      .string()
+      .trim()
+      .min(1)
+      .max(32)
+      .regex(NO_CONTROL_CHARS)
+      .optional(),
+    sdkVersion: z.coerce.number().int().min(1).max(99).nullable().optional(),
+    appVersion: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .regex(NO_CONTROL_CHARS)
+      .optional(),
+    ...mobileTelemetryFields,
+  })
+  .strict();
+
+export const mobileSyncBodySchema = z
+  .object({
+    registrationId: mobileRegistrationIdSchema.optional(),
+    androidVersion: z
+      .string()
+      .trim()
+      .min(1)
+      .max(32)
+      .regex(NO_CONTROL_CHARS)
+      .optional(),
+    sdkVersion: z.coerce.number().int().min(1).max(99).nullable().optional(),
+    appVersion: z
+      .string()
+      .trim()
+      .min(1)
+      .max(40)
+      .regex(NO_CONTROL_CHARS)
+      .optional(),
+    syncTrigger: z.enum(['manual', 'background']).optional(),
+    ...mobileTelemetryFields,
+  })
+  .strict();
+
+export const mobileHistoryQuerySchema = z.object({
+  registrationId: mobileRegistrationIdSchema.optional(),
+  userId: uuidSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+});
+
 export function validateRequest(schemas: {
   body?: ZodSchema;
   query?: ZodSchema;

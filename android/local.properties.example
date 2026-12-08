@@ -1,0 +1,12 @@
+# Copy to android/local.properties (never commit android/local.properties to Git)
+# Point sdk.dir to your Android SDK installation directory:
+# sdk.dir=C:\\Users\\tejas\\AppData\\Local\\Android\\Sdk
+
+# Supabase project URL (already preconfigured)
+WIFI_GUARD_SUPABASE_URL=https://nmgkxsqbnguxxujsfbaz.supabase.co
+
+# Supabase Publishable Key (anon/publishable key only — NEVER place SUPABASE_SECRET_KEY here!)
+WIFI_GUARD_SUPABASE_PUBLISHABLE_KEY=
+
+# HTTPS backend URL (e.g. https://your-wifi-guard-backend.example.com)
+WIFI_GUARD_API_BASE_URL=https://api.wifiguard.example.com
