@@ -167,11 +167,15 @@ export interface RouterCapabilitiesResponse {
 
 export interface RouterDeviceRecord {
   id: string;
+  device_name: string | null;
   ip_address: string;
   mac_address: string | null;
   hostname: string | null;
+  client_identifier?: string | null;
   connection_status: 'online' | 'offline' | 'unknown';
   source: 'router' | 'dhcp_only' | 'arp_neighbor' | 'combined';
+  router_id: string;
+  router_name: string;
   last_seen: string | null;
   first_detected: string;
   last_sync: string;
@@ -409,4 +413,159 @@ export function fetchPortalConsentHistory(accessToken: string) {
     total: number;
     source: string;
   }>('/api/portal/consent-history', { accessToken });
+}
+
+export interface MonitoringConnectionEvent {
+  id: string;
+  deviceId: string;
+  routerId: string;
+  eventType: 'discovered' | 'online' | 'offline' | 'status_changed' | 'removed';
+  previousStatus: string | null;
+  newStatus: string;
+  ipAddress: string;
+  macAddress: string | null;
+  source: string;
+  reason: string;
+  occurredAt: string;
+}
+
+export interface MonitoringObservationRecord {
+  id: string;
+  deviceId: string;
+  observedIp: string;
+  observedMac: string | null;
+  observedHostname: string | null;
+  connectionStatus: 'online' | 'offline' | 'unknown';
+  source: string;
+  observedAt: string;
+}
+
+export interface MonitoringOverviewResponse {
+  summary: {
+    totalDiscoveredDevices: number;
+    onlineDevices: number;
+    offlineDevices: number;
+    unknownDevices: number;
+    activeNetworkSessions: number;
+  };
+  router: {
+    id: string;
+    routerName: string;
+    routerIp: string | null;
+    integrationType: string;
+    connectionStatus: string;
+    syncStatus: string;
+    lastSuccessfulSync: string | null;
+    lastFailedSync: string | null;
+    lastError: string | null;
+  };
+  stale: boolean;
+  staleReason: string | null;
+  recentEvents: MonitoringConnectionEvent[];
+  recentSyncLogs: Array<{
+    syncType: 'manual' | 'scheduled';
+    status: 'success' | 'failed' | 'skipped';
+    devicesDiscovered: number;
+    onlineCount: number;
+    offlineCount: number;
+    unknownCount: number;
+    errorMessage: string | null;
+    completedAt: string;
+  }>;
+}
+
+export interface MonitoringDevicesResponse {
+  items: RouterDeviceRecord[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  stale: boolean;
+  staleReason: string | null;
+  lastSuccessfulSync: string | null;
+}
+
+export function fetchMonitoringOverview(accessToken: string) {
+  return requestJson<MonitoringOverviewResponse>('/api/monitoring/overview', {
+    accessToken,
+  });
+}
+
+export function fetchMonitoringDevices(
+  accessToken: string,
+  params: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    status?: 'all' | 'online' | 'offline' | 'unknown';
+    routerId?: string;
+    sortBy?: 'last_seen' | 'first_detected';
+    sortOrder?: 'asc' | 'desc';
+  } = {}
+) {
+  const qs = new URLSearchParams();
+  if (params.page) qs.set('page', String(params.page));
+  if (params.limit) qs.set('limit', String(params.limit));
+  if (params.search?.trim()) qs.set('search', params.search.trim());
+  if (params.status) qs.set('status', params.status);
+  if (params.routerId) qs.set('routerId', params.routerId);
+  if (params.sortBy) qs.set('sortBy', params.sortBy);
+  if (params.sortOrder) qs.set('sortOrder', params.sortOrder);
+
+  return requestJson<MonitoringDevicesResponse>(
+    `/api/monitoring/devices?${qs.toString()}`,
+    { accessToken }
+  );
+}
+
+export function fetchMonitoringDeviceDetail(
+  accessToken: string,
+  deviceId: string
+) {
+  return requestJson<{
+    device: RouterDeviceRecord;
+    observations: MonitoringObservationRecord[];
+    connectionEvents: MonitoringConnectionEvent[];
+    stale: boolean;
+    staleReason: string | null;
+  }>(`/api/monitoring/devices/${encodeURIComponent(deviceId)}`, {
+    accessToken,
+  });
+}
+
+export function fetchMonitoringDeviceHistory(
+  accessToken: string,
+  deviceId: string
+) {
+  return requestJson<{
+    deviceId: string;
+    firstDetected: string;
+    lastSeen: string | null;
+    connectionEvents: MonitoringConnectionEvent[];
+    totalConnectionEvents: number;
+    observations: MonitoringObservationRecord[];
+    totalObservations: number;
+    syncLogs: MonitoringOverviewResponse['recentSyncLogs'];
+  }>(`/api/monitoring/devices/${encodeURIComponent(deviceId)}/history`, {
+    accessToken,
+  });
+}
+
+export function fetchMonitoringStatus(accessToken: string) {
+  return requestJson<{
+    monitoringService: string;
+    databaseConfigured: boolean;
+    routerIntegration: string;
+    routerConnectionStatus: string;
+    routerAvailable: boolean;
+    syncStatus: string;
+    pollingIntervalSeconds: number;
+    lastSuccessfulSync: string | null;
+    lastFailedSync: string | null;
+    lastError: string | null;
+    stale: boolean;
+    staleReason: string | null;
+    openndsConfigured: boolean;
+    checkedAt: string;
+  }>('/api/monitoring/status', { accessToken });
 }

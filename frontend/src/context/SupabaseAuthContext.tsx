@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -18,6 +19,7 @@ import {
 import {
   createAuthenticatedSocket,
   type LiveSocketEvent,
+  type MonitoringSocketEventType,
 } from '../services/socketClient';
 import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 
@@ -74,6 +76,7 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
   );
   const [wsStatus, setWsStatus] = useState<WsConnectionState>('disconnected');
   const [wsEvents, setWsEvents] = useState<LiveSocketEvent[]>([]);
+  const seenEventIdsRef = useRef<Set<string>>(new Set());
 
   const refreshBackendHealth = useCallback(async () => {
     try {
@@ -168,12 +171,26 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
     const socket = createAuthenticatedSocket(token);
 
     const pushEvent = (
-      type: LiveSocketEvent['type'],
+      type: MonitoringSocketEventType,
       payload: Record<string, unknown>
     ) => {
+      const eventId =
+        typeof payload.eventId === 'string' && payload.eventId
+          ? payload.eventId
+          : `${type}:${JSON.stringify(payload)}`;
+
+      if (seenEventIdsRef.current.has(eventId)) {
+        return; // Duplicate event prevention
+      }
+      seenEventIdsRef.current.add(eventId);
+      if (seenEventIdsRef.current.size > 300) {
+        const first = seenEventIdsRef.current.values().next().value;
+        if (first) seenEventIdsRef.current.delete(first);
+      }
+
       setWsEvents((prev) => [
-        { type, payload, receivedAt: new Date().toISOString() },
-        ...prev.slice(0, 24),
+        { eventId, type, payload, receivedAt: new Date().toISOString() },
+        ...prev.slice(0, 29),
       ]);
     };
 
@@ -187,11 +204,14 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
       if (active) setWsStatus('error');
     });
 
-    const eventNames: LiveSocketEvent['type'][] = [
+    const eventNames: MonitoringSocketEventType[] = [
       'connection:status',
+      'device:discovered',
       'device:online',
       'device:offline',
       'device:updated',
+      'device:removed',
+      'monitoring:status',
       'network:status',
       'security:alert',
     ];
@@ -252,6 +272,8 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
     }
     setBackendUser(null);
     setLastDbError(null);
+    setWsEvents([]);
+    seenEventIdsRef.current.clear();
   }
 
   const connectionState: CloudConnectionState = !isSupabaseConfigured

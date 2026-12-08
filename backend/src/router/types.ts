@@ -82,15 +82,46 @@ export interface DeviceStatusEvidence {
 
 export interface NormalizedNetworkDevice {
   id: string;
+  device_name: string | null;
   ip_address: string;
   mac_address: string | null;
   hostname: string | null;
+  client_identifier: string | null;
   connection_status: DeviceConnectionStatus;
   source: 'router' | 'dhcp_only' | 'arp_neighbor' | 'combined';
+  router_id: string;
+  router_name: string;
   last_seen: string | null;
   first_detected: string;
   last_sync: string;
   evidence: DeviceStatusEvidence;
+}
+
+export interface DeviceConnectionEventRecord {
+  id: string;
+  deviceId: string;
+  routerId: string;
+  eventType: 'discovered' | 'online' | 'offline' | 'status_changed' | 'removed';
+  previousStatus: DeviceConnectionStatus | null;
+  newStatus: DeviceConnectionStatus;
+  ipAddress: string;
+  macAddress: string | null;
+  source: string;
+  reason: string;
+  occurredAt: string;
+}
+
+export interface DeviceObservationRecord {
+  id: string;
+  deviceId: string;
+  routerId: string;
+  observedIp: string;
+  observedMac: string | null;
+  observedHostname: string | null;
+  connectionStatus: DeviceConnectionStatus;
+  source: string;
+  evidence: DeviceStatusEvidence;
+  observedAt: string;
 }
 
 export interface RouterConnectionTestResult {

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { tryGetSupabaseAdminClient } from '../config/supabase.js';
 import {
   createRouterAdapterFromConfig,
@@ -6,6 +7,8 @@ import {
 import { StandardRouterAdapter } from '../router/adapters/standardRouterAdapter.js';
 import { correlateObservedDevices } from '../router/deviceDetector.js';
 import type {
+  DeviceConnectionEventRecord,
+  DeviceObservationRecord,
   DhcpDiscoveryResult,
   NormalizedNetworkDevice,
   RouterAdapter,
@@ -36,6 +39,8 @@ export class RouterSyncService {
     sourceAvailable: false,
   };
   private devicesById = new Map<string, NormalizedNetworkDevice>();
+  private connectionEvents: DeviceConnectionEventRecord[] = [];
+  private observationsByDevice = new Map<string, DeviceObservationRecord[]>();
   private syncLogs: Array<{
     syncType: 'manual' | 'scheduled';
     status: 'success' | 'failed' | 'skipped';
@@ -123,8 +128,62 @@ export class RouterSyncService {
       lastFailedSync: null,
     };
     this.devicesById.clear();
+    this.connectionEvents = [];
+    this.observationsByDevice.clear();
     this.latestLeases = { leases: [], warnings: [], sourceAvailable: false };
     this.syncLogs = [];
+  }
+
+  public getStaleStatus(): { stale: boolean; staleReason: string | null } {
+    if (this.config.integrationType === 'not_configured') {
+      return {
+        stale: true,
+        staleReason: 'Router integration is not configured yet.',
+      };
+    }
+    if (this.config.syncStatus === 'failed' || this.config.connectionStatus === 'disconnected') {
+      return {
+        stale: true,
+        staleReason:
+          this.config.lastError ||
+          'Router connectivity lost; showing last known device state.',
+      };
+    }
+    if (!this.config.lastSuccessfulSync) {
+      return {
+        stale: true,
+        staleReason: 'Awaiting initial router synchronization.',
+      };
+    }
+    const ageMs = Date.now() - Date.parse(this.config.lastSuccessfulSync);
+    const maxFreshMs = Math.max(this.config.pollingIntervalSeconds * 2, 120) * 1000;
+    if (ageMs > maxFreshMs) {
+      return {
+        stale: true,
+        staleReason: 'Last successful synchronization exceeded freshness window.',
+      };
+    }
+    return { stale: false, staleReason: null };
+  }
+
+  public getDeviceById(deviceId: string): NormalizedNetworkDevice | null {
+    return this.devicesById.get(deviceId) ?? null;
+  }
+
+  public getDeviceHistory(deviceId: string) {
+    return {
+      connectionEvents: this.connectionEvents.filter((e) => e.deviceId === deviceId),
+      observations: this.observationsByDevice.get(deviceId) ?? [],
+      syncLogs: this.syncLogs.slice(0, 20),
+    };
+  }
+
+  public getRecentConnectionEvents(limit = 25) {
+    return this.connectionEvents.slice(0, limit);
+  }
+
+  public getRecentSyncLogs(limit = 20) {
+    return this.syncLogs.slice(0, limit);
   }
 
   public getConfiguration(): RouterConfigurationPublic {
@@ -313,13 +372,102 @@ export class RouterSyncService {
         arpNeighbors,
         previousDevices: this.devicesById,
         syncTimestamp,
+        routerId: this.config.id,
+        routerName: this.config.routerName,
       });
 
       const previousCopy = new Map(this.devicesById);
       const nextMap = new Map<string, NormalizedNetworkDevice>();
       for (const dev of normalized) {
         nextMap.set(dev.id, dev);
+
+        // Store periodic observation snapshot
+        const obsList = this.observationsByDevice.get(dev.id) ?? [];
+        obsList.unshift({
+          id: randomUUID(),
+          deviceId: dev.id,
+          routerId: this.config.id,
+          observedIp: dev.ip_address,
+          observedMac: dev.mac_address,
+          observedHostname: dev.hostname,
+          connectionStatus: dev.connection_status,
+          source: dev.source,
+          evidence: dev.evidence,
+          observedAt: syncTimestamp,
+        });
+        this.observationsByDevice.set(dev.id, obsList.slice(0, 50));
+
+        // Record actual state transitions separately from periodic observations
+        const prev = previousCopy.get(dev.id);
+        if (!prev) {
+          this.connectionEvents.unshift({
+            id: randomUUID(),
+            deviceId: dev.id,
+            routerId: this.config.id,
+            eventType: 'discovered',
+            previousStatus: null,
+            newStatus: dev.connection_status,
+            ipAddress: dev.ip_address,
+            macAddress: dev.mac_address,
+            source: dev.source,
+            reason: dev.evidence.status_reason,
+            occurredAt: syncTimestamp,
+          });
+          this.socketHub?.emitDeviceDiscovered({
+            deviceId: dev.id,
+            networkId: this.config.id,
+            ipAddress: dev.ip_address,
+            status: dev.connection_status,
+            timestamp: syncTimestamp,
+          });
+        } else if (prev.connection_status !== dev.connection_status) {
+          const eventType: DeviceConnectionEventRecord['eventType'] =
+            dev.connection_status === 'online'
+              ? 'online'
+              : dev.connection_status === 'offline'
+                ? 'offline'
+                : 'status_changed';
+          this.connectionEvents.unshift({
+            id: randomUUID(),
+            deviceId: dev.id,
+            routerId: this.config.id,
+            eventType,
+            previousStatus: prev.connection_status,
+            newStatus: dev.connection_status,
+            ipAddress: dev.ip_address,
+            macAddress: dev.mac_address,
+            source: dev.source,
+            reason: dev.evidence.status_reason,
+            occurredAt: syncTimestamp,
+          });
+        }
       }
+
+      // Detect removed devices (only on successful sync)
+      for (const [prevId, prevDev] of previousCopy.entries()) {
+        if (!nextMap.has(prevId)) {
+          this.connectionEvents.unshift({
+            id: randomUUID(),
+            deviceId: prevId,
+            routerId: this.config.id,
+            eventType: 'removed',
+            previousStatus: prevDev.connection_status,
+            newStatus: 'offline',
+            ipAddress: prevDev.ip_address,
+            macAddress: prevDev.mac_address,
+            source: prevDev.source,
+            reason: 'No longer present in latest router telemetry',
+            occurredAt: syncTimestamp,
+          });
+          this.socketHub?.emitDeviceRemoved({
+            deviceId: prevId,
+            networkId: this.config.id,
+            timestamp: syncTimestamp,
+          });
+        }
+      }
+
+      this.connectionEvents = this.connectionEvents.slice(0, 300);
       this.devicesById = nextMap;
 
       // Emit verified Socket.IO events ONLY for actual observed status changes
@@ -351,6 +499,13 @@ export class RouterSyncService {
         this.socketHub.emitNetworkStatus({
           database: tryGetSupabaseAdminClient() ? 'connected' : 'not_configured',
           routerIntegration: this.config.integrationType,
+          timestamp: syncTimestamp,
+        });
+        this.socketHub.emitMonitoringStatus({
+          routerConnectionStatus: this.config.connectionStatus,
+          syncStatus: 'success',
+          stale: false,
+          lastSuccessfulSync: syncTimestamp,
           timestamp: syncTimestamp,
         });
       }
@@ -445,6 +600,13 @@ export class RouterSyncService {
       });
 
       logWarn('router:sync_failed', { syncType, reason: msg });
+      this.socketHub?.emitMonitoringStatus({
+        routerConnectionStatus: this.config.connectionStatus,
+        syncStatus: this.config.syncStatus,
+        stale: true,
+        lastSuccessfulSync: this.config.lastSuccessfulSync,
+        timestamp: failedAt,
+      });
       throw err;
     } finally {
       this.isSyncing = false;

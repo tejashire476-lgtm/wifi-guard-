@@ -150,6 +150,32 @@ export const portalPolicyUpdateBodySchema = z
   })
   .strict();
 
+const DEVICE_KEY_REGEX = /^dev-[a-f0-9]{12}$/;
+
+export const monitoringDeviceIdParamSchema = z.object({
+  id: z
+    .string()
+    .trim()
+    .refine(
+      (val) =>
+        z.string().uuid().safeParse(val).success || DEVICE_KEY_REGEX.test(val),
+      'Must be a valid device identifier (UUID or dev-<hex12>)'
+    ),
+});
+
+export const monitoringDevicesQuerySchema = paginationQuerySchema.extend({
+  search: z
+    .string()
+    .trim()
+    .max(120, 'Search query too long')
+    .regex(NO_CONTROL_CHARS, 'Invalid characters in search parameter')
+    .optional(),
+  status: z.enum(['all', 'online', 'offline', 'unknown']).default('all'),
+  routerId: uuidSchema.optional(),
+  sortBy: z.enum(['last_seen', 'first_detected']).default('last_seen'),
+  sortOrder: z.enum(['asc', 'desc']).default('desc'),
+});
+
 export function validateRequest(schemas: {
   body?: ZodSchema;
   query?: ZodSchema;

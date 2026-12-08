@@ -3,6 +3,7 @@ import { isSupabaseServerConfigured } from '../config/env.js';
 import { createAuthController } from '../controllers/authController.js';
 import { devicesController } from '../controllers/devicesController.js';
 import { logsController } from '../controllers/logsController.js';
+import { createMonitoringController } from '../controllers/monitoringController.js';
 import { networkController } from '../controllers/networkController.js';
 import { createPortalController } from '../controllers/portalController.js';
 import { createRouterController } from '../controllers/routerController.js';
@@ -13,6 +14,7 @@ import {
   requireRole,
 } from '../middleware/auth.js';
 import { createAuthRateLimiter } from '../middleware/rateLimiters.js';
+import { MonitoringService } from '../services/monitoringService.js';
 import type { PortalService } from '../services/portalService.js';
 import { portalService } from '../services/portalService.js';
 import type { RouterSyncService } from '../services/routerSyncService.js';
@@ -24,6 +26,8 @@ import {
   deviceIdParamSchema,
   dhcpImportBodySchema,
   logIdParamSchema,
+  monitoringDeviceIdParamSchema,
+  monitoringDevicesQuerySchema,
   paginationQuerySchema,
   portalConsentBodySchema,
   portalDisconnectBodySchema,
@@ -51,6 +55,9 @@ export function createApiRouter(options: {
   const routerController = createRouterController(activeRouterService);
   const activePortalService = options.portalService ?? portalService;
   const portalController = createPortalController(activePortalService);
+  const monitoringController = createMonitoringController(
+    new MonitoringService(activeRouterService, activePortalService)
+  );
   const authLimiter = createAuthRateLimiter({
     windowMs: options.rateLimitWindowMs,
     max: options.authRateLimitMax,
@@ -255,6 +262,50 @@ export function createApiRouter(options: {
     requirePermission('audit:read'),
     validateRequest({ query: paginationQuerySchema }),
     portalController.getConsentHistory
+  );
+
+  // Phase 7: Live Device Monitoring Dashboard APIs
+  router.get(
+    '/monitoring/overview',
+    requireAuth,
+    requirePermission('dashboard:read'),
+    monitoringController.overview
+  );
+  router.get(
+    '/monitoring/devices',
+    requireAuth,
+    requirePermission('devices:read'),
+    validateRequest({ query: monitoringDevicesQuerySchema }),
+    monitoringController.listDevices
+  );
+  router.get(
+    '/monitoring/devices/:id',
+    requireAuth,
+    requirePermission('devices:read'),
+    validateRequest({ params: monitoringDeviceIdParamSchema }),
+    monitoringController.getDeviceById
+  );
+  router.get(
+    '/monitoring/devices/:id/history',
+    requireAuth,
+    requirePermission('devices:history'),
+    validateRequest({
+      params: monitoringDeviceIdParamSchema,
+      query: paginationQuerySchema,
+    }),
+    monitoringController.getDeviceHistory
+  );
+  router.get(
+    '/monitoring/status',
+    requireAuth,
+    requirePermission('network:status'),
+    monitoringController.status
+  );
+  router.get(
+    '/monitoring/statistics',
+    requireAuth,
+    requirePermission('network:statistics'),
+    monitoringController.statistics
   );
 
   return router;

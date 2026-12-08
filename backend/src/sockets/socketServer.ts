@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import { extractBearerToken } from '../middleware/auth.js';
@@ -14,6 +15,13 @@ export interface VerifiedSocket extends Socket {
 
 export interface WiFiGuardSocketHub {
   io: SocketIOServer;
+  emitDeviceDiscovered: (payload: {
+    deviceId: string;
+    networkId: string;
+    ipAddress: string;
+    status: string;
+    timestamp: string;
+  }) => void;
   emitDeviceOnline: (payload: {
     deviceId: string;
     networkId: string;
@@ -28,6 +36,18 @@ export interface WiFiGuardSocketHub {
     deviceId: string;
     networkId: string;
     status: string;
+    timestamp: string;
+  }) => void;
+  emitDeviceRemoved: (payload: {
+    deviceId: string;
+    networkId: string;
+    timestamp: string;
+  }) => void;
+  emitMonitoringStatus: (payload: {
+    routerConnectionStatus: string;
+    syncStatus: string;
+    stale: boolean;
+    lastSuccessfulSync: string | null;
     timestamp: string;
   }) => void;
   emitNetworkStatus: (payload: {
@@ -143,30 +163,54 @@ export function createSocketServer(options: {
   // Verified backend event emitters ONLY (never generates fake live device events)
   return {
     io,
+    emitDeviceDiscovered: (payload) => {
+      io.to(['role:admin', 'role:network_operator']).emit('device:discovered', {
+        eventId: randomUUID(),
+        ...payload,
+      });
+    },
     emitDeviceOnline: (payload) => {
-      io.to(['role:admin', 'role:network_operator']).emit(
-        'device:online',
-        payload
-      );
+      io.to(['role:admin', 'role:network_operator']).emit('device:online', {
+        eventId: randomUUID(),
+        ...payload,
+      });
     },
     emitDeviceOffline: (payload) => {
-      io.to(['role:admin', 'role:network_operator']).emit(
-        'device:offline',
-        payload
-      );
+      io.to(['role:admin', 'role:network_operator']).emit('device:offline', {
+        eventId: randomUUID(),
+        ...payload,
+      });
     },
     emitDeviceUpdated: (payload) => {
-      io.to(['role:admin', 'role:network_operator']).emit(
-        'device:updated',
-        payload
-      );
+      io.to(['role:admin', 'role:network_operator']).emit('device:updated', {
+        eventId: randomUUID(),
+        ...payload,
+      });
+    },
+    emitDeviceRemoved: (payload) => {
+      io.to(['role:admin', 'role:network_operator']).emit('device:removed', {
+        eventId: randomUUID(),
+        ...payload,
+      });
+    },
+    emitMonitoringStatus: (payload) => {
+      io.to('authenticated').emit('monitoring:status', {
+        eventId: randomUUID(),
+        ...payload,
+      });
     },
     emitNetworkStatus: (payload) => {
-      io.to('authenticated').emit('network:status', payload);
+      io.to('authenticated').emit('network:status', {
+        eventId: randomUUID(),
+        ...payload,
+      });
     },
     emitSecurityAlert: (payload) => {
       // Restricted strictly to Admin room
-      io.to('role:admin').emit('security:alert', payload);
+      io.to('role:admin').emit('security:alert', {
+        eventId: randomUUID(),
+        ...payload,
+      });
     },
   };
 }

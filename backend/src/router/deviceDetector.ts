@@ -7,15 +7,24 @@ import type {
   NormalizedNetworkDevice,
 } from './types.js';
 
-function makeDeviceId(mac: string | null, ip: string): string {
-  const seed = mac ? `mac:${mac}` : `ip:${ip}`;
+function makeDeviceId(
+  mac: string | null,
+  clientId: string | null,
+  ip: string
+): string {
+  const seed = mac
+    ? `mac:${mac}`
+    : clientId
+      ? `cid:${clientId}`
+      : `ip:${ip}`;
   return `dev-${createHash('sha256').update(seed).digest('hex').slice(0, 12)}`;
 }
 
 /**
  * Combines DHCP leases, router connected-client associations, and ARP/neighbor
- * observations into accurate device statuses without inventing identifiers or
- * marking every DHCP lease as online.
+ * observations into accurate device statuses without inventing identifiers,
+ * without merging distinct MAC addresses sharing an IP, and without marking
+ * every DHCP lease as online.
  */
 export function correlateObservedDevices(input: {
   leases: DhcpLeaseRecord[];
@@ -23,14 +32,20 @@ export function correlateObservedDevices(input: {
   arpNeighbors: ArpNeighborObservation[];
   previousDevices?: Map<string, NormalizedNetworkDevice>;
   syncTimestamp?: string;
+  routerId?: string;
+  routerName?: string;
 }): NormalizedNetworkDevice[] {
   const syncTimestamp = input.syncTimestamp ?? new Date().toISOString();
-  const byMacOrIp = new Map<
+  const routerId = input.routerId ?? '00000000-0000-4000-8000-000000000001';
+  const routerName = input.routerName ?? 'Authorized Primary Router';
+
+  const byIdentityKey = new Map<
     string,
     {
       ip: string | null;
       mac: string | null;
       hostname: string | null;
+      clientId: string | null;
       lease?: DhcpLeaseRecord;
       client?: ConnectedClientObservation;
       arp?: ArpNeighborObservation;
@@ -38,55 +53,64 @@ export function correlateObservedDevices(input: {
   >();
 
   for (const lease of input.leases) {
-    const key = lease.macAddress ?? lease.ipAddress;
-    const existing = byMacOrIp.get(key) ?? {
+    const key = lease.macAddress ? `mac:${lease.macAddress}` : `ip:${lease.ipAddress}`;
+    const existing = byIdentityKey.get(key) ?? {
       ip: lease.ipAddress,
       mac: lease.macAddress,
       hostname: lease.hostname,
+      clientId: null,
     };
     existing.ip = lease.ipAddress;
     existing.mac = existing.mac ?? lease.macAddress;
     existing.hostname = existing.hostname ?? lease.hostname;
     existing.lease = lease;
-    byMacOrIp.set(key, existing);
+    byIdentityKey.set(key, existing);
   }
 
   for (const client of input.connectedClients) {
-    const key = client.macAddress;
-    const existing = byMacOrIp.get(key) ?? {
+    const key = `mac:${client.macAddress}`;
+    const existing = byIdentityKey.get(key) ?? {
       ip: client.ipAddress,
       mac: client.macAddress,
       hostname: null,
+      clientId: null,
     };
     existing.mac = client.macAddress;
     existing.ip = existing.ip ?? client.ipAddress;
     existing.client = client;
-    byMacOrIp.set(key, existing);
+    byIdentityKey.set(key, existing);
   }
 
   for (const arp of input.arpNeighbors) {
-    const key =
-      arp.macAddress ??
-      Array.from(byMacOrIp.entries()).find(([, v]) => v.ip === arp.ipAddress)?.[0] ??
-      arp.ipAddress;
+    let key: string;
+    if (arp.macAddress) {
+      // Never merge different MAC addresses even if they share a historical IP
+      key = `mac:${arp.macAddress}`;
+    } else {
+      const matchedByIp = Array.from(byIdentityKey.entries()).find(
+        ([, v]) => v.ip === arp.ipAddress && v.mac === null
+      )?.[0];
+      key = matchedByIp ?? `ip:${arp.ipAddress}`;
+    }
 
-    const existing = byMacOrIp.get(key) ?? {
+    const existing = byIdentityKey.get(key) ?? {
       ip: arp.ipAddress,
       mac: arp.macAddress,
       hostname: null,
+      clientId: null,
     };
     existing.ip = existing.ip ?? arp.ipAddress;
     existing.mac = existing.mac ?? arp.macAddress;
     existing.arp = arp;
-    byMacOrIp.set(key, existing);
+    byIdentityKey.set(key, existing);
   }
 
   const devices: NormalizedNetworkDevice[] = [];
 
-  for (const entry of byMacOrIp.values()) {
+  for (const entry of byIdentityKey.values()) {
     if (!entry.ip && !entry.mac) continue;
     const ipAddress = entry.ip ?? '0.0.0.0';
-    const id = makeDeviceId(entry.mac, ipAddress);
+    const id = makeDeviceId(entry.mac, entry.clientId, ipAddress);
     const prev = input.previousDevices?.get(id);
 
     const dhcpPresent = Boolean(entry.lease);
@@ -130,11 +154,15 @@ export function correlateObservedDevices(input: {
 
     devices.push({
       id,
+      device_name: entry.hostname ?? prev?.device_name ?? null,
       ip_address: ipAddress,
       mac_address: entry.mac,
       hostname: entry.hostname,
+      client_identifier: entry.clientId,
       connection_status: connectionStatus,
       source,
+      router_id: routerId,
+      router_name: routerName,
       last_seen:
         connectionStatus === 'online'
           ? syncTimestamp
