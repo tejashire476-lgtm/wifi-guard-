@@ -3,6 +3,10 @@ import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import { extractBearerToken } from '../middleware/auth.js';
 import { auditService } from '../services/auditService.js';
+import {
+  type RemoteSupportService,
+  remoteSupportService,
+} from '../services/remoteSupportService.js';
 import type { AuthenticatedUser, TokenVerifierFn } from '../types/index.js';
 import { UnauthorizedError } from '../utils/errors.js';
 import { logInfo, logWarn } from '../utils/logger.js';
@@ -67,7 +71,10 @@ export function createSocketServer(options: {
   httpServer: HttpServer;
   corsAllowedOrigins: string[];
   tokenVerifier: TokenVerifierFn;
+  remoteSupportService?: RemoteSupportService;
 }): WiFiGuardSocketHub {
+  const activeSupportService =
+    options.remoteSupportService ?? remoteSupportService;
   const io = new SocketIOServer(options.httpServer, {
     cors: {
       origin: options.corsAllowedOrigins,
@@ -149,6 +156,110 @@ export function createSocketServer(options: {
       role: user.role,
       rooms: [`user:${user.id}`, `role:${user.role}`],
       timestamp: new Date().toISOString(),
+    });
+
+    socket.on(
+      'webrtc:join',
+      async (
+        payload: { sessionId?: string; sessionCredential?: string },
+        ack?: (res: { joined: boolean; error?: string }) => void
+      ) => {
+        const sessionId =
+          typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : '';
+        const sessionCredential =
+          typeof payload?.sessionCredential === 'string'
+            ? payload.sessionCredential.trim()
+            : undefined;
+
+        if (!sessionId) {
+          ack?.({ joined: false, error: 'Missing sessionId' });
+          return;
+        }
+
+        const check = await activeSupportService.authorizeSignalingAccess(
+          user.id,
+          sessionId,
+          sessionCredential
+        );
+
+        if (!check.allowed) {
+          socket.emit('webrtc:error', {
+            sessionId,
+            error: check.reason ?? 'Unauthorized signaling room join',
+          });
+          ack?.({
+            joined: false,
+            error: check.reason ?? 'Unauthorized signaling room join',
+          });
+          return;
+        }
+
+        const room = `support:${sessionId}`;
+        await socket.join(room);
+        socket.to(room).emit('webrtc:peer-joined', {
+          sessionId,
+          userId: user.id,
+          timestamp: new Date().toISOString(),
+        });
+        ack?.({ joined: true });
+      }
+    );
+
+    const relaySignaling = async (
+      eventName: 'webrtc:offer' | 'webrtc:answer' | 'webrtc:ice-candidate',
+      payload: Record<string, unknown>
+    ) => {
+      const sessionId =
+        typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : '';
+      const room = `support:${sessionId}`;
+      if (!sessionId || !socket.rooms.has(room)) {
+        socket.emit('webrtc:error', {
+          sessionId,
+          error: 'Socket is not joined to this authorized support room',
+        });
+        return;
+      }
+      const check = await activeSupportService.authorizeSignalingAccess(
+        user.id,
+        sessionId
+      );
+      if (!check.allowed) {
+        socket.leave(room);
+        socket.emit('webrtc:error', {
+          sessionId,
+          error: check.reason ?? 'Support session credential invalidated',
+        });
+        return;
+      }
+      socket.to(room).emit(eventName, {
+        ...payload,
+        fromUserId: user.id,
+        timestamp: new Date().toISOString(),
+      });
+    };
+
+    socket.on('webrtc:offer', (payload: Record<string, unknown>) => {
+      void relaySignaling('webrtc:offer', payload ?? {});
+    });
+    socket.on('webrtc:answer', (payload: Record<string, unknown>) => {
+      void relaySignaling('webrtc:answer', payload ?? {});
+    });
+    socket.on('webrtc:ice-candidate', (payload: Record<string, unknown>) => {
+      void relaySignaling('webrtc:ice-candidate', payload ?? {});
+    });
+
+    socket.on('webrtc:leave', (payload: { sessionId?: string }) => {
+      const sessionId =
+        typeof payload?.sessionId === 'string' ? payload.sessionId.trim() : '';
+      if (sessionId) {
+        const room = `support:${sessionId}`;
+        void socket.leave(room);
+        socket.to(room).emit('webrtc:peer-left', {
+          sessionId,
+          userId: user.id,
+          timestamp: new Date().toISOString(),
+        });
+      }
     });
 
     socket.on('disconnect', (reason) => {

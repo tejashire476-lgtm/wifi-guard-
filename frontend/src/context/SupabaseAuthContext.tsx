@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
+import type { Socket } from 'socket.io-client';
 import {
   BackendApiError,
   fetchBackendHealth,
@@ -48,6 +49,7 @@ interface SupabaseAuthContextValue {
   sessionExpiredNotice: string | null;
   wsStatus: WsConnectionState;
   wsEvents: LiveSocketEvent[];
+  socket: Socket | null;
   refreshBackendHealth: () => Promise<void>;
   handleApiError: (err: unknown) => string;
   signIn: (email: string, password: string) => Promise<{ error: string | null }>;
@@ -76,6 +78,7 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
   );
   const [wsStatus, setWsStatus] = useState<WsConnectionState>('disconnected');
   const [wsEvents, setWsEvents] = useState<LiveSocketEvent[]>([]);
+  const [activeSocket, setActiveSocket] = useState<Socket | null>(null);
   const seenEventIdsRef = useRef<Set<string>>(new Set());
 
   const refreshBackendHealth = useCallback(async () => {
@@ -169,6 +172,7 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
 
     setWsStatus('connecting');
     const socket = createAuthenticatedSocket(token);
+    setActiveSocket(socket);
 
     const pushEvent = (
       type: MonitoringSocketEventType,
@@ -215,6 +219,9 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
       'network:status',
       'security:alert',
       'notification:new',
+      'pairing:status',
+      'support:request',
+      'support:state',
     ];
     for (const evt of eventNames) {
       socket.on(evt, (payload: Record<string, unknown>) => {
@@ -224,6 +231,7 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       active = false;
+      setActiveSocket(null);
       socket.disconnect();
     };
   }, [session?.access_token, backendOnline, handleApiError]);
@@ -304,6 +312,7 @@ export function SupabaseAuthProvider({ children }: { children: ReactNode }) {
         sessionExpiredNotice,
         wsStatus,
         wsEvents,
+        socket: activeSocket,
         refreshBackendHealth,
         handleApiError,
         signIn,

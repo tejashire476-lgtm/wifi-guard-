@@ -167,3 +167,103 @@ data class MobileHistoryData(
     @SerializedName("history") val history: List<MobileHistoryEntryDto>,
     @SerializedName("total") val total: Int
 )
+
+// Phase 10 Pairing & Remote Support DTOs
+data class PairingSessionDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("userId") val userId: String,
+    @SerializedName("requestedByEmail") val requestedByEmail: String?,
+    @SerializedName("targetRegistrationId") val targetRegistrationId: String?,
+    @SerializedName("pairedDeviceId") val pairedDeviceId: String?,
+    @SerializedName("status") val status: String,
+    @SerializedName("deviceLabel") val deviceLabel: String?,
+    @SerializedName("expiresAt") val expiresAt: String,
+    @SerializedName("approvedAt") val approvedAt: String?,
+    @SerializedName("rejectedAt") val rejectedAt: String?,
+    @SerializedName("revokedAt") val revokedAt: String?
+)
+
+data class PairedDeviceDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("ownerUserId") val ownerUserId: String,
+    @SerializedName("pairingSessionId") val pairingSessionId: String,
+    @SerializedName("registrationId") val registrationId: String,
+    @SerializedName("deviceLabel") val deviceLabel: String,
+    @SerializedName("manufacturer") val manufacturer: String,
+    @SerializedName("model") val model: String,
+    @SerializedName("androidVersion") val androidVersion: String?,
+    @SerializedName("pairingStatus") val pairingStatus: String,
+    @SerializedName("pairedAt") val pairedAt: String,
+    @SerializedName("revokedAt") val revokedAt: String?
+)
+
+data class PairingSingleSessionData(
+    @SerializedName("session") val session: PairingSessionDto
+)
+
+data class PairingOverviewData(
+    @SerializedName("sessions") val sessions: List<PairingSessionDto>,
+    @SerializedName("pairedDevices") val pairedDevices: List<PairedDeviceDto>
+)
+
+data class PairingApproveRequest(
+    @SerializedName("pairingToken") val pairingToken: String,
+    @SerializedName("registrationId") val registrationId: String,
+    @SerializedName("deviceLabel") val deviceLabel: String? = null,
+    @SerializedName("userApproved") val userApproved: Boolean = true
+)
+
+data class PairingRejectRequest(
+    @SerializedName("pairingToken") val pairingToken: String,
+    @SerializedName("reason") val reason: String? = null
+)
+
+data class PairingActionResultData(
+    @SerializedName("session") val session: PairingSessionDto,
+    @SerializedName("pairedDevice") val pairedDevice: PairedDeviceDto?
+)
+
+data class IceServerDto(
+    @SerializedName("urls") val urls: List<String>,
+    @SerializedName("username") val username: String?,
+    @SerializedName("credential") val credential: String?
+)
+
+data class RemoteSupportSessionDto(
+    @SerializedName("id") val id: String,
+    @SerializedName("userId") val userId: String,
+    @SerializedName("pairingSessionId") val pairingSessionId: String,
+    @SerializedName("pairedDeviceId") val pairedDeviceId: String,
+    @SerializedName("registrationId") val registrationId: String,
+    @SerializedName("deviceLabel") val deviceLabel: String,
+    @SerializedName("status") val status: String,
+    @SerializedName("credentialExpiresAt") val credentialExpiresAt: String,
+    @SerializedName("screenShareOnly") val screenShareOnly: Boolean,
+    @SerializedName("mediaProjectionGranted") val mediaProjectionGranted: Boolean,
+    @SerializedName("requestedAt") val requestedAt: String,
+    @SerializedName("approvedAt") val approvedAt: String?,
+    @SerializedName("startedAt") val startedAt: String?,
+    @SerializedName("endedAt") val endedAt: String?,
+    @SerializedName("endReason") val endReason: String?
+)
+
+data class RemoteSupportListData(
+    @SerializedName("sessions") val sessions: List<RemoteSupportSessionDto>
+)
+
+data class RemoteSupportApproveRequest(
+    @SerializedName("userApproved") val userApproved: Boolean,
+    @SerializedName("mediaProjectionGranted") val mediaProjectionGranted: Boolean = false,
+    @SerializedName("registrationId") val registrationId: String? = null
+)
+
+data class RemoteSupportReasonRequest(
+    @SerializedName("reason") val reason: String? = null
+)
+
+data class RemoteSupportActionData(
+    @SerializedName("session") val session: RemoteSupportSessionDto,
+    @SerializedName("sessionCredential") val sessionCredential: String? = null,
+    @SerializedName("iceServers") val iceServers: List<IceServerDto>? = null,
+    @SerializedName("turnConfigured") val turnConfigured: Boolean? = null
+)

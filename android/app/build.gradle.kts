@@ -114,10 +114,20 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    // Networking: Retrofit + OkHttp + Gson
+    // Networking: Retrofit + OkHttp + Gson + Authenticated Socket.IO
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("io.socket:socket.io-client:2.1.0")
+
+    // WebRTC (Screen Sharing via official MediaProjection API)
+    implementation("io.github.webrtc-sdk:android:125.6422.06")
+
+    // QR Code Scanner (CameraX + ML Kit)
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
+    implementation("com.google.mlkit:barcode-scanning:17.2.0")
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")

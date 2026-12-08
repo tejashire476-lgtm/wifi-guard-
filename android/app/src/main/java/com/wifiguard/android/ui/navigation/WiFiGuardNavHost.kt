@@ -7,6 +7,7 @@ import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.NetworkCheck
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
@@ -32,13 +33,17 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.wifiguard.android.domain.models.AppScreenRoute
 import com.wifiguard.android.ui.WiFiGuardViewModel
+import com.wifiguard.android.ui.screens.ActiveSupportSessionScreen
 import com.wifiguard.android.ui.screens.AccountSettingsScreen
 import com.wifiguard.android.ui.screens.BatteryMonitoringScreen
 import com.wifiguard.android.ui.screens.DeviceInfoScreen
 import com.wifiguard.android.ui.screens.HomeDashboardScreen
 import com.wifiguard.android.ui.screens.LoginScreen
 import com.wifiguard.android.ui.screens.NetworkStatusScreen
+import com.wifiguard.android.ui.screens.PairedDevicesScreen
+import com.wifiguard.android.ui.screens.PairingConfirmScreen
 import com.wifiguard.android.ui.screens.PermissionsScreen
+import com.wifiguard.android.ui.screens.QrScannerScreen
 import com.wifiguard.android.ui.screens.SplashScreen
 import com.wifiguard.android.ui.screens.StorageMonitoringScreen
 import com.wifiguard.android.ui.theme.CharcoalBg
@@ -53,9 +58,9 @@ private data class BottomTabItem(
 
 private val CORE_TABS = listOf(
     BottomTabItem(AppScreenRoute.Dashboard, Icons.Default.Home, "Home"),
+    BottomTabItem(AppScreenRoute.PairedDevices, Icons.Default.QrCodeScanner, "Pair"),
     BottomTabItem(AppScreenRoute.DeviceInfo, Icons.Default.Devices, "Device"),
     BottomTabItem(AppScreenRoute.Network, Icons.Default.NetworkCheck, "Network"),
-    BottomTabItem(AppScreenRoute.Permissions, Icons.Default.Security, "Permissions"),
     BottomTabItem(AppScreenRoute.Settings, Icons.Default.Settings, "Account")
 )
 
@@ -81,13 +86,23 @@ fun WiFiGuardNavHost(viewModel: WiFiGuardViewModel) {
         }
     }
 
+    LaunchedEffect(uiState.navigationTriggerRoute) {
+        val target = uiState.navigationTriggerRoute ?: return@LaunchedEffect
+        navController.navigate(target.route)
+        viewModel.consumeNavigationTrigger()
+    }
+
     val isAuthenticatedShell =
         currentRoute != AppScreenRoute.Splash.route && currentRoute != AppScreenRoute.Login.route
 
     val currentScreen = AppScreenRoute.entries.firstOrNull { it.route == currentRoute }
     val showBackButton = currentRoute in setOf(
         AppScreenRoute.Battery.route,
-        AppScreenRoute.Storage.route
+        AppScreenRoute.Storage.route,
+        AppScreenRoute.Permissions.route,
+        AppScreenRoute.QrScanner.route,
+        AppScreenRoute.PairingConfirm.route,
+        AppScreenRoute.ActiveSupport.route
     )
 
     Scaffold(
@@ -207,6 +222,41 @@ fun WiFiGuardNavHost(viewModel: WiFiGuardViewModel) {
                 PermissionsScreen(
                     uiState = uiState,
                     onRefreshPermissions = viewModel::refreshPermissions
+                )
+            }
+            composable(AppScreenRoute.QrScanner.route) {
+                QrScannerScreen(
+                    uiState = uiState,
+                    onQrScanned = viewModel::handleQrPayloadScanned,
+                    onDismissError = viewModel::clearError
+                )
+            }
+            composable(AppScreenRoute.PairingConfirm.route) {
+                PairingConfirmScreen(
+                    uiState = uiState,
+                    onApprovePairing = viewModel::approveScannedPairing,
+                    onRejectPairing = viewModel::rejectScannedPairing,
+                    onDismissError = viewModel::clearError
+                )
+            }
+            composable(AppScreenRoute.PairedDevices.route) {
+                PairedDevicesScreen(
+                    uiState = uiState,
+                    onNavigate = { route -> navController.navigate(route.route) },
+                    onRefresh = viewModel::loadPairingAndSupportData,
+                    onRevokePairing = viewModel::revokePairing,
+                    onOpenSupportSession = viewModel::openSupportSession,
+                    onDismissError = viewModel::clearError
+                )
+            }
+            composable(AppScreenRoute.ActiveSupport.route) {
+                ActiveSupportSessionScreen(
+                    uiState = uiState,
+                    onApproveWithMediaProjection = viewModel::approveSupportAndStartScreenShare,
+                    onRejectSupport = viewModel::rejectSupportSession,
+                    onStopAndEndSupport = viewModel::stopAndEndSupportSession,
+                    onRevokePairing = viewModel::revokePairing,
+                    onDismissError = viewModel::clearError
                 )
             }
             composable(AppScreenRoute.Settings.route) {

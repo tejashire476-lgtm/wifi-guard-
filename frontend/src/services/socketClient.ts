@@ -14,7 +14,10 @@ export type MonitoringSocketEventType =
   | 'monitoring:status'
   | 'network:status'
   | 'security:alert'
-  | 'notification:new';
+  | 'notification:new'
+  | 'pairing:status'
+  | 'support:request'
+  | 'support:state';
 
 export interface LiveSocketEvent {
   eventId: string;

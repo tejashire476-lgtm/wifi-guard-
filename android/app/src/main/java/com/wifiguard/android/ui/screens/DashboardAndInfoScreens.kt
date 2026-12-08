@@ -225,6 +225,12 @@ fun HomeDashboardScreen(
                     Text("Permissions")
                 }
             }
+            OutlinedButton(
+                onClick = { onNavigate(AppScreenRoute.PairedDevices) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("QR Pairing & Consent Remote Support")
+            }
             Text(
                 "Authorized telemetry only. WiFi Guard does not run covert background surveillance.",
                 style = MaterialTheme.typography.bodySmall,

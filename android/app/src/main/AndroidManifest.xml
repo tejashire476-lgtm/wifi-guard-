@@ -2,13 +2,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- Minimal required permissions only:
-         1. INTERNET: Communicate over HTTPS with authorized WiFi Guard backend & Supabase Auth.
+         1. INTERNET: Communicate over HTTPS & WSS with authorized WiFi Guard backend & Supabase Auth.
          2. ACCESS_NETWORK_STATE: Observe connectivity status via ConnectivityManager (no packet capture, no saved passwords).
-         3. POST_NOTIFICATIONS (Android 13+ runtime permission): Optional status/sync alerts controlled by the user.
-         Forbidden/excluded: READ_PHONE_STATE (IMEI), ACCESS_FINE_LOCATION, READ_CONTACTS, READ_SMS, CALL_LOG. -->
+         3. POST_NOTIFICATIONS (Android 13+ runtime permission): Sync & mandatory active screen-share status notification.
+         4. CAMERA (runtime permission): Used ONLY inside QR Pairing Scanner screen with explicit explanation.
+         5. FOREGROUND_SERVICE & FOREGROUND_SERVICE_MEDIA_PROJECTION: Required by Android OS for consent-gated screen sharing with a persistent visible indicator.
+         Forbidden/excluded: READ_PHONE_STATE (IMEI), ACCESS_FINE_LOCATION, READ_CONTACTS, READ_SMS, CALL_LOG, RECORD_AUDIO. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
     <application
         android:name=".WiFiGuardApplication"
@@ -28,6 +33,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".support.ScreenShareForegroundService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
     </application>
 
 </manifest>

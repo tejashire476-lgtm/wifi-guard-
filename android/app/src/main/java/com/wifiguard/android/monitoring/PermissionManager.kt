@@ -30,6 +30,13 @@ class PermissionManager(private val context: Context) {
                 purpose = "Reads Wi-Fi vs. Cellular transport and internet validation state without capturing traffic or passwords.",
                 isGranted = networkStateGranted,
                 isRuntimePermission = false
+            ),
+            PermissionStateItem(
+                manifestPermission = Manifest.permission.CAMERA,
+                displayName = "QR Pairing Scanner Camera",
+                purpose = "Used strictly on demand inside the QR Pairing Scanner screen to read single-use pairing QR codes. Never activated in background.",
+                isGranted = isGranted(Manifest.permission.CAMERA),
+                isRuntimePermission = true
             )
         )
 

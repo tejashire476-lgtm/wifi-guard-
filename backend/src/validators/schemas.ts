@@ -361,6 +361,55 @@ export const mobileHistoryQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
+export const pairingSessionCreateBodySchema = z
+  .object({
+    targetRegistrationId: mobileRegistrationIdSchema.optional(),
+    ttlSeconds: z.coerce.number().int().min(60).max(600).optional(),
+  })
+  .strict();
+
+export const pairingApproveBodySchema = z
+  .object({
+    pairingToken: z.string().trim().min(16).max(256),
+    registrationId: mobileRegistrationIdSchema,
+    deviceLabel: z.string().trim().min(1).max(80).regex(NO_CONTROL_CHARS).optional(),
+    userApproved: z.boolean(),
+  })
+  .strict();
+
+export const pairingRejectBodySchema = z
+  .object({
+    pairingToken: z.string().trim().min(16).max(256),
+    reason: z.string().trim().max(240).regex(NO_CONTROL_CHARS).optional(),
+  })
+  .strict();
+
+export const remoteSupportCreateBodySchema = z
+  .object({
+    pairedDeviceId: uuidSchema.optional(),
+    pairingSessionId: uuidSchema.optional(),
+    ttlSeconds: z.coerce.number().int().min(120).max(1800).optional(),
+  })
+  .strict()
+  .refine(
+    (d) => Boolean(d.pairedDeviceId || d.pairingSessionId),
+    { message: 'Either pairedDeviceId or pairingSessionId must be supplied' }
+  );
+
+export const remoteSupportApproveBodySchema = z
+  .object({
+    userApproved: z.boolean(),
+    mediaProjectionGranted: z.boolean().optional(),
+    registrationId: mobileRegistrationIdSchema.optional(),
+  })
+  .strict();
+
+export const remoteSupportEndOrRejectBodySchema = z
+  .object({
+    reason: z.string().trim().max(240).regex(NO_CONTROL_CHARS).optional(),
+  })
+  .strict();
+
 export function validateRequest(schemas: {
   body?: ZodSchema;
   query?: ZodSchema;

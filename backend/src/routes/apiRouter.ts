@@ -8,7 +8,9 @@ import { createMonitoringController } from '../controllers/monitoringController.
 import { createMobileController } from '../controllers/mobileController.js';
 import { networkController } from '../controllers/networkController.js';
 import { createNotificationsController } from '../controllers/notificationsController.js';
+import { createPairingController } from '../controllers/pairingController.js';
 import { createPortalController } from '../controllers/portalController.js';
+import { createRemoteSupportController } from '../controllers/remoteSupportController.js';
 import { createReportsController } from '../controllers/reportsController.js';
 import { createRouterController } from '../controllers/routerController.js';
 import { createSecurityController } from '../controllers/securityController.js';
@@ -24,6 +26,14 @@ import {
   type MobileDeviceService,
   mobileDeviceService,
 } from '../services/mobileDeviceService.js';
+import {
+  type PairingService,
+  pairingService,
+} from '../services/pairingService.js';
+import {
+  type RemoteSupportService,
+  remoteSupportService,
+} from '../services/remoteSupportService.js';
 import { MonitoringService } from '../services/monitoringService.js';
 import {
   type NotificationService,
@@ -57,11 +67,17 @@ import {
   monitoringDevicesQuerySchema,
   notificationsQuerySchema,
   paginationQuerySchema,
+  pairingApproveBodySchema,
+  pairingRejectBodySchema,
+  pairingSessionCreateBodySchema,
   portalConsentBodySchema,
   portalDisconnectBodySchema,
   portalPolicyUpdateBodySchema,
   portalSessionQuerySchema,
   portalStatusQuerySchema,
+  remoteSupportApproveBodySchema,
+  remoteSupportCreateBodySchema,
+  remoteSupportEndOrRejectBodySchema,
   reportGenerateBodySchema,
   routerConfigUpdateBodySchema,
   searchQuerySchema,
@@ -83,6 +99,8 @@ export function createApiRouter(options: {
   securityEventService?: SecurityEventService;
   notificationService?: NotificationService;
   mobileDeviceService?: MobileDeviceService;
+  pairingService?: PairingService;
+  remoteSupportService?: RemoteSupportService;
 }) {
   const router = Router();
   const requireAuth = createRequireAuth(options.tokenVerifier);
@@ -116,6 +134,14 @@ export function createApiRouter(options: {
     windowMs: options.rateLimitWindowMs,
     max: Math.max(options.authRateLimitMax * 2, 40),
   });
+  const activePairingService = options.pairingService ?? pairingService;
+  const activeRemoteSupportService =
+    options.remoteSupportService ?? remoteSupportService;
+  const pairingController = createPairingController(activePairingService);
+  const remoteSupportController = createRemoteSupportController(
+    activeRemoteSupportService,
+    activePairingService
+  );
   const uuidIdParamSchema = z.object({ id: uuidSchema });
   const authLimiter = createAuthRateLimiter({
     windowMs: options.rateLimitWindowMs,
@@ -507,6 +533,97 @@ export function createApiRouter(options: {
     requireAuth,
     validateRequest({ query: mobileHistoryQuerySchema }),
     mobileController.getHistory
+  );
+
+  // Phase 10: Secure Device Pairing & Consent-Based Remote Support
+  router.post(
+    '/pairing/sessions',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({ body: pairingSessionCreateBodySchema }),
+    pairingController.createSession
+  );
+  router.get('/pairing/devices', requireAuth, pairingController.listAll);
+  router.get(
+    '/pairing/sessions/:id',
+    requireAuth,
+    validateRequest({ params: uuidIdParamSchema }),
+    pairingController.getSession
+  );
+  router.post(
+    '/pairing/sessions/:id/approve',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({ params: uuidIdParamSchema, body: pairingApproveBodySchema }),
+    pairingController.approveSession
+  );
+  router.post(
+    '/pairing/sessions/:id/reject',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({ params: uuidIdParamSchema, body: pairingRejectBodySchema }),
+    pairingController.rejectSession
+  );
+  router.post(
+    '/pairing/sessions/:id/revoke',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({ params: uuidIdParamSchema }),
+    pairingController.revokeSession
+  );
+
+  router.post(
+    '/remote-support/sessions',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({ body: remoteSupportCreateBodySchema }),
+    remoteSupportController.createSession
+  );
+  router.get(
+    '/remote-support/sessions',
+    requireAuth,
+    remoteSupportController.listSessions
+  );
+  router.get(
+    '/remote-support/audit-events',
+    requireAuth,
+    remoteSupportController.listAuditEvents
+  );
+  router.get(
+    '/remote-support/sessions/:id',
+    requireAuth,
+    validateRequest({ params: uuidIdParamSchema }),
+    remoteSupportController.getSession
+  );
+  router.post(
+    '/remote-support/sessions/:id/approve',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({
+      params: uuidIdParamSchema,
+      body: remoteSupportApproveBodySchema,
+    }),
+    remoteSupportController.approveSession
+  );
+  router.post(
+    '/remote-support/sessions/:id/reject',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({
+      params: uuidIdParamSchema,
+      body: remoteSupportEndOrRejectBodySchema,
+    }),
+    remoteSupportController.rejectSession
+  );
+  router.post(
+    '/remote-support/sessions/:id/end',
+    mobileWriteLimiter,
+    requireAuth,
+    validateRequest({
+      params: uuidIdParamSchema,
+      body: remoteSupportEndOrRejectBodySchema,
+    }),
+    remoteSupportController.endSession
   );
 
   return router;

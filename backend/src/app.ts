@@ -11,6 +11,8 @@ import { createApiRouter } from './routes/apiRouter.js';
 import { verifySupabaseAccessToken } from './services/authService.js';
 import type { NotificationService } from './services/notificationService.js';
 import type { MobileDeviceService } from './services/mobileDeviceService.js';
+import type { PairingService } from './services/pairingService.js';
+import type { RemoteSupportService } from './services/remoteSupportService.js';
 import type { PortalService } from './services/portalService.js';
 import type { RouterSyncService } from './services/routerSyncService.js';
 import type { SecurityEventService } from './services/securityEventService.js';
@@ -25,6 +27,8 @@ export interface CreateAppOptions {
   securityEventService?: SecurityEventService;
   notificationService?: NotificationService;
   mobileDeviceService?: MobileDeviceService;
+  pairingService?: PairingService;
+  remoteSupportService?: RemoteSupportService;
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -91,6 +95,8 @@ export function createApp(options: CreateAppOptions = {}) {
       securityEventService: options.securityEventService,
       notificationService: options.notificationService,
       mobileDeviceService: options.mobileDeviceService,
+      pairingService: options.pairingService,
+      remoteSupportService: options.remoteSupportService,
     })
   );
 

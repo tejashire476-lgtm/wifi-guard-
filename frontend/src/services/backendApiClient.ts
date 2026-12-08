@@ -837,3 +837,204 @@ export async function downloadReportBlob(
   a.click();
   URL.revokeObjectURL(url);
 }
+
+// Phase 9 & 10 Mobile Companion, Pairing & Remote Support APIs
+export interface MobileCompanionDevice {
+  id: string;
+  userId: string;
+  registrationId: string;
+  manufacturer: string;
+  model: string;
+  androidVersion: string;
+  appVersion: string;
+  registrationStatus: 'active' | 'deregistered';
+  syncStatus: string;
+  lastSyncAt: string | null;
+}
+
+export type PairingSessionStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'EXPIRED'
+  | 'REVOKED';
+
+export interface PairingSession {
+  id: string;
+  userId: string;
+  requestedByEmail: string | null;
+  targetRegistrationId: string | null;
+  pairedDeviceId: string | null;
+  status: PairingSessionStatus;
+  deviceLabel: string | null;
+  manufacturer: string | null;
+  model: string | null;
+  androidVersion: string | null;
+  appVersion: string | null;
+  expiresAt: string;
+  approvedAt: string | null;
+  rejectedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PairedDeviceEntry {
+  id: string;
+  ownerUserId: string;
+  pairingSessionId: string;
+  registrationId: string;
+  deviceLabel: string;
+  manufacturer: string;
+  model: string;
+  androidVersion: string | null;
+  appVersion: string | null;
+  pairingStatus: 'active' | 'revoked';
+  pairedAt: string;
+  revokedAt: string | null;
+  lastHeartbeatAt: string | null;
+}
+
+export type RemoteSupportStatus =
+  | 'REQUESTED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'ACTIVE'
+  | 'ENDED'
+  | 'EXPIRED';
+
+export interface IceServerConfig {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface RemoteSupportSession {
+  id: string;
+  userId: string;
+  pairingSessionId: string;
+  pairedDeviceId: string;
+  registrationId: string;
+  deviceLabel: string;
+  status: RemoteSupportStatus;
+  credentialExpiresAt: string;
+  screenShareOnly: true;
+  mediaProjectionGranted: boolean;
+  requestedAt: string;
+  approvedAt: string | null;
+  rejectedAt: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  endReason: string | null;
+}
+
+export interface RemoteSupportAuditEntry {
+  id: string;
+  userId: string;
+  pairingSessionId: string | null;
+  supportSessionId: string | null;
+  registrationId: string | null;
+  eventType: string;
+  outcome: 'success' | 'rejected' | 'denied' | 'expired' | 'revoked' | 'ended';
+  details: Record<string, unknown>;
+  createdAt: string;
+}
+
+export function fetchRegisteredMobileDevices(accessToken: string) {
+  return requestJson<{
+    device: MobileCompanionDevice | null;
+    devices: MobileCompanionDevice[];
+  }>('/api/mobile/device', { accessToken });
+}
+
+export function createPairingSession(
+  accessToken: string,
+  body: { targetRegistrationId?: string; ttlSeconds?: number } = {}
+) {
+  return requestJson<{
+    session: PairingSession;
+    qrPayload: string;
+    ttlSeconds: number;
+  }>('/api/pairing/sessions', {
+    method: 'POST',
+    accessToken,
+    body,
+  });
+}
+
+export function fetchPairingOverview(accessToken: string) {
+  return requestJson<{
+    sessions: PairingSession[];
+    pairedDevices: PairedDeviceEntry[];
+  }>('/api/pairing/devices', { accessToken });
+}
+
+export function fetchPairingSessionById(accessToken: string, id: string) {
+  return requestJson<{ session: PairingSession }>(
+    `/api/pairing/sessions/${encodeURIComponent(id)}`,
+    { accessToken }
+  );
+}
+
+export function revokePairingSession(accessToken: string, id: string) {
+  return requestJson<{
+    session: PairingSession;
+    pairedDevice: PairedDeviceEntry | null;
+  }>(`/api/pairing/sessions/${encodeURIComponent(id)}/revoke`, {
+    method: 'POST',
+    accessToken,
+  });
+}
+
+export function requestRemoteSupportSession(
+  accessToken: string,
+  body: { pairedDeviceId?: string; pairingSessionId?: string; ttlSeconds?: number }
+) {
+  return requestJson<{
+    session: RemoteSupportSession;
+    sessionCredential: string;
+    iceServers: IceServerConfig[];
+    turnConfigured: boolean;
+  }>('/api/remote-support/sessions', {
+    method: 'POST',
+    accessToken,
+    body,
+  });
+}
+
+export function fetchRemoteSupportSessions(accessToken: string) {
+  return requestJson<{ sessions: RemoteSupportSession[] }>(
+    '/api/remote-support/sessions',
+    { accessToken }
+  );
+}
+
+export function fetchRemoteSupportSessionDetail(accessToken: string, id: string) {
+  return requestJson<{
+    session: RemoteSupportSession;
+    iceServers: IceServerConfig[];
+    turnConfigured: boolean;
+  }>(`/api/remote-support/sessions/${encodeURIComponent(id)}`, { accessToken });
+}
+
+export function endRemoteSupportSession(
+  accessToken: string,
+  id: string,
+  reason?: string
+) {
+  return requestJson<{ session: RemoteSupportSession }>(
+    `/api/remote-support/sessions/${encodeURIComponent(id)}/end`,
+    {
+      method: 'POST',
+      accessToken,
+      body: reason ? { reason } : {},
+    }
+  );
+}
+
+export function fetchRemoteSupportAuditEvents(accessToken: string) {
+  return requestJson<{ events: RemoteSupportAuditEntry[] }>(
+    '/api/remote-support/audit-events',
+    { accessToken }
+  );
+}

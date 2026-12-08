@@ -1,6 +1,7 @@
 package com.wifiguard.android.ui
 
 import android.app.Application
+import android.content.Intent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.wifiguard.android.data.local.AppPreferencesState
@@ -10,12 +11,16 @@ import com.wifiguard.android.data.repository.AuthRepository
 import com.wifiguard.android.data.repository.AuthResult
 import com.wifiguard.android.data.repository.DeviceTelemetryRepository
 import com.wifiguard.android.data.repository.MobileDeviceRepository
+import com.wifiguard.android.data.repository.PairingAndSupportRepository
 import com.wifiguard.android.data.repository.RepoOutcome
 import com.wifiguard.android.domain.models.AppScreenRoute
 import com.wifiguard.android.domain.models.DeviceTelemetrySnapshot
 import com.wifiguard.android.domain.models.MobileDeviceRegistration
+import com.wifiguard.android.domain.models.PairedDeviceInfo
+import com.wifiguard.android.domain.models.PairingSessionInfo
 import com.wifiguard.android.domain.models.PermissionStateItem
 import com.wifiguard.android.domain.models.RegistrationHistoryItem
+import com.wifiguard.android.domain.models.RemoteSupportSessionInfo
 import com.wifiguard.android.domain.models.SyncResultStatus
 import com.wifiguard.android.domain.models.SyncState
 import com.wifiguard.android.domain.models.UserProfile
@@ -30,6 +35,12 @@ import com.wifiguard.android.monitoring.NetworkStatusMonitor
 import com.wifiguard.android.monitoring.PermissionManager
 import com.wifiguard.android.monitoring.StorageMonitor
 import com.wifiguard.android.security.AndroidKeystoreCipher
+import com.wifiguard.android.security.ParsedPairingQrPayload
+import com.wifiguard.android.security.QrPayloadParser
+import com.wifiguard.android.support.ScreenShareForegroundService
+import com.wifiguard.android.support.SignalingClient
+import com.wifiguard.android.support.SignalingEvent
+import com.wifiguard.android.support.WebRtcScreenShareManager
 import com.wifiguard.android.workers.DeviceSyncWorker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,7 +66,15 @@ data class WiFiGuardUiState(
         lastError = null,
         backgroundSyncEnabled = false
     ),
-    val showRegistrationApprovalDialog: Boolean = false
+    val showRegistrationApprovalDialog: Boolean = false,
+    val scannedQrPayload: ParsedPairingQrPayload? = null,
+    val pendingPairingSession: PairingSessionInfo? = null,
+    val pairedDevices: List<PairedDeviceInfo> = emptyList(),
+    val supportSessions: List<RemoteSupportSessionInfo> = emptyList(),
+    val activeSupportSession: RemoteSupportSessionInfo? = null,
+    val isScreenSharingActive: Boolean = false,
+    val webRtcConnectionState: String = "idle",
+    val navigationTriggerRoute: AppScreenRoute? = null
 )
 
 class WiFiGuardViewModel(application: Application) : AndroidViewModel(application) {
@@ -71,6 +90,9 @@ class WiFiGuardViewModel(application: Application) : AndroidViewModel(applicatio
         permissionManager = PermissionManager(application)
     )
     private val mobileRepository = MobileDeviceRepository(tokenStore, preferencesDataStore)
+    private val pairingRepository = PairingAndSupportRepository(tokenStore, preferencesDataStore)
+    private val signalingClient = SignalingClient()
+    private val screenShareManager = WebRtcScreenShareManager(application, signalingClient)
 
     private val validateEndpointsUseCase = ValidateEndpointConfigUseCase()
     private val collectSnapshotUseCase = CollectDeviceSnapshotUseCase(telemetryRepository)
@@ -84,11 +106,22 @@ class WiFiGuardViewModel(application: Application) : AndroidViewModel(applicatio
     init {
         observePreferences()
         observeNetworkChanges()
+        observeSignalingEvents()
+        ScreenShareForegroundService.onStopRequestedCallback = {
+            val activeId = _uiState.value.activeSupportSession?.id
+            if (activeId != null) {
+                stopAndEndSupportSession(activeId)
+            } else {
+                stopLocalScreenShareOnly()
+            }
+        }
         refreshLocalTelemetry()
         validateStartupSession()
     }
 
     override fun onCleared() {
+        stopLocalScreenShareOnly()
+        signalingClient.disconnect()
         telemetryRepository.stopNetworkObservation()
         super.onCleared()
     }
@@ -348,6 +381,11 @@ class WiFiGuardViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun loadRegistrationAndHistory() {
         viewModelScope.launch {
+            tokenStore.getAccessToken()?.let { token ->
+                val baseUrl = preferencesDataStore.getSnapshot().apiBaseUrl
+                signalingClient.connect(baseUrl, token)
+            }
+
             when (val deviceOutcome = mobileRepository.fetchRegisteredDevice()) {
                 is RepoOutcome.Success -> {
                     _uiState.update { it.copy(registration = deviceOutcome.value) }
@@ -363,7 +401,277 @@ class WiFiGuardViewModel(application: Application) : AndroidViewModel(applicatio
                 is RepoOutcome.Unauthorized -> handleUnauthorized(historyOutcome.message)
                 else -> Unit
             }
+
+            loadPairingAndSupportData()
         }
+    }
+
+    fun loadPairingAndSupportData() {
+        viewModelScope.launch {
+            when (val pairingRes = pairingRepository.fetchPairingOverview()) {
+                is RepoOutcome.Success -> {
+                    _uiState.update { it.copy(pairedDevices = pairingRes.value.pairedDevices) }
+                }
+                is RepoOutcome.Unauthorized -> handleUnauthorized(pairingRes.message)
+                else -> Unit
+            }
+
+            when (val supportRes = pairingRepository.fetchSupportSessions()) {
+                is RepoOutcome.Success -> {
+                    val sessions = supportRes.value
+                    _uiState.update { state ->
+                        val updatedActive = state.activeSupportSession?.let { active ->
+                            sessions.firstOrNull { it.id == active.id } ?: active
+                        }
+                        state.copy(
+                            supportSessions = sessions,
+                            activeSupportSession = updatedActive
+                        )
+                    }
+                }
+                is RepoOutcome.Unauthorized -> handleUnauthorized(supportRes.message)
+                else -> Unit
+            }
+        }
+    }
+
+    private fun observeSignalingEvents() {
+        viewModelScope.launch {
+            signalingClient.events.collect { event ->
+                when (event) {
+                    is SignalingEvent.SupportRequested -> loadPairingAndSupportData()
+                    is SignalingEvent.PairingStatusChanged -> loadPairingAndSupportData()
+                    is SignalingEvent.SupportStateChanged -> {
+                        if (event.status in setOf("ENDED", "REJECTED", "EXPIRED") &&
+                            event.sessionId == _uiState.value.activeSupportSession?.id
+                        ) {
+                            stopLocalScreenShareOnly()
+                        }
+                        loadPairingAndSupportData()
+                    }
+                    is SignalingEvent.WebRtcAnswer -> {
+                        if (event.sessionId == _uiState.value.activeSupportSession?.id) {
+                            screenShareManager.applyRemoteAnswer(event.sdp)
+                        }
+                    }
+                    is SignalingEvent.WebRtcIceCandidate -> {
+                        if (event.sessionId == _uiState.value.activeSupportSession?.id) {
+                            screenShareManager.addRemoteIceCandidate(
+                                event.candidate,
+                                event.sdpMid,
+                                event.sdpMLineIndex
+                            )
+                        }
+                    }
+                    is SignalingEvent.Error -> {
+                        _uiState.update { it.copy(errorMessage = event.message) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun handleQrPayloadScanned(rawQr: String) {
+        val parsed = QrPayloadParser.parsePairingQr(rawQr)
+        if (parsed.isFailure) {
+            _uiState.update {
+                it.copy(errorMessage = parsed.exceptionOrNull()?.message ?: "Invalid pairing QR code.")
+            }
+            return
+        }
+        val payload = parsed.getOrThrow()
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, scannedQrPayload = payload) }
+            when (val outcome = pairingRepository.inspectPairingSession(payload.sessionId)) {
+                is RepoOutcome.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            pendingPairingSession = outcome.value,
+                            navigationTriggerRoute = AppScreenRoute.PairingConfirm
+                        )
+                    }
+                }
+                else -> handleRepoFailure(outcome)
+            }
+        }
+    }
+
+    fun approveScannedPairing() {
+        val scanned = _uiState.value.scannedQrPayload ?: return
+        val hardware = _uiState.value.snapshot?.hardware
+        val label = hardware?.let { "${it.manufacturer} ${it.model}" }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            when (
+                val outcome = pairingRepository.approvePairing(
+                    sessionId = scanned.sessionId,
+                    pairingToken = scanned.pairingToken,
+                    deviceLabel = label
+                )
+            ) {
+                is RepoOutcome.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            scannedQrPayload = null,
+                            pendingPairingSession = null,
+                            navigationTriggerRoute = AppScreenRoute.PairedDevices
+                        )
+                    }
+                    loadPairingAndSupportData()
+                }
+                else -> handleRepoFailure(outcome)
+            }
+        }
+    }
+
+    fun rejectScannedPairing() {
+        val scanned = _uiState.value.scannedQrPayload ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            when (val outcome = pairingRepository.rejectPairing(scanned.sessionId, scanned.pairingToken)) {
+                is RepoOutcome.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            scannedQrPayload = null,
+                            pendingPairingSession = null,
+                            navigationTriggerRoute = AppScreenRoute.PairedDevices
+                        )
+                    }
+                    loadPairingAndSupportData()
+                }
+                else -> handleRepoFailure(outcome)
+            }
+        }
+    }
+
+    fun revokePairing(pairingSessionId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            when (val outcome = pairingRepository.revokePairing(pairingSessionId)) {
+                is RepoOutcome.Success -> {
+                    stopLocalScreenShareOnly()
+                    _uiState.update { it.copy(isLoading = false) }
+                    loadPairingAndSupportData()
+                }
+                else -> handleRepoFailure(outcome)
+            }
+        }
+    }
+
+    fun openSupportSession(sessionId: String) {
+        val found = _uiState.value.supportSessions.firstOrNull { it.id == sessionId } ?: return
+        _uiState.update {
+            it.copy(
+                activeSupportSession = found,
+                navigationTriggerRoute = AppScreenRoute.ActiveSupport
+            )
+        }
+    }
+
+    fun approveSupportAndStartScreenShare(sessionId: String, projectionResultData: Intent) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            when (
+                val outcome = pairingRepository.approveSupportSession(
+                    sessionId = sessionId,
+                    mediaProjectionGranted = true
+                )
+            ) {
+                is RepoOutcome.Success -> {
+                    val approved = outcome.value
+                    val cred = approved.sessionCredential
+                    if (cred.isNullOrBlank()) {
+                        _uiState.update {
+                            it.copy(isLoading = false, errorMessage = "Server did not issue session signaling credential.")
+                        }
+                        return@launch
+                    }
+                    ScreenShareForegroundService.start(getApplication())
+                    signalingClient.joinSupportRoom(approved.id, cred) { joined, err ->
+                        if (!joined) {
+                            stopLocalScreenShareOnly()
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    errorMessage = err ?: "Failed to join authorized signaling room."
+                                )
+                            }
+                        } else {
+                            screenShareManager.startScreenShare(
+                                sessionId = approved.id,
+                                mediaProjectionResultData = projectionResultData,
+                                iceServers = approved.iceServers,
+                                onConnectionStateChange = { stateName ->
+                                    _uiState.update { s ->
+                                        s.copy(
+                                            webRtcConnectionState = stateName,
+                                            isScreenSharingActive = stateName !in setOf("closed", "failed", "stopped_by_os")
+                                        )
+                                    }
+                                },
+                                onError = { webrtcErr ->
+                                    stopAndEndSupportSession(approved.id)
+                                    _uiState.update { s -> s.copy(errorMessage = webrtcErr) }
+                                }
+                            )
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    activeSupportSession = approved,
+                                    isScreenSharingActive = true,
+                                    webRtcConnectionState = "offer_sent"
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> handleRepoFailure(outcome)
+            }
+        }
+    }
+
+    fun rejectSupportSession(sessionId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            when (val outcome = pairingRepository.rejectSupportSession(sessionId)) {
+                is RepoOutcome.Success -> {
+                    stopLocalScreenShareOnly()
+                    _uiState.update {
+                        it.copy(isLoading = false, activeSupportSession = outcome.value)
+                    }
+                    loadPairingAndSupportData()
+                }
+                else -> handleRepoFailure(outcome)
+            }
+        }
+    }
+
+    fun stopAndEndSupportSession(sessionId: String) {
+        stopLocalScreenShareOnly()
+        viewModelScope.launch {
+            when (val outcome = pairingRepository.endSupportSession(sessionId)) {
+                is RepoOutcome.Success -> {
+                    _uiState.update { it.copy(activeSupportSession = outcome.value) }
+                    loadPairingAndSupportData()
+                }
+                else -> handleRepoFailure(outcome)
+            }
+        }
+    }
+
+    private fun stopLocalScreenShareOnly() {
+        screenShareManager.stopScreenShare()
+        ScreenShareForegroundService.stop(getApplication())
+        _uiState.update {
+            it.copy(isScreenSharingActive = false, webRtcConnectionState = "closed")
+        }
+    }
+
+    fun consumeNavigationTrigger() {
+        _uiState.update { it.copy(navigationTriggerRoute = null) }
     }
 
     fun clearError() {

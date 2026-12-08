@@ -9,6 +9,10 @@ enum class AppScreenRoute(val route: String, val label: String) {
     Storage("storage", "Storage"),
     Network("network", "Network"),
     Permissions("permissions", "Permissions"),
+    QrScanner("qr_scanner", "Scan Pairing QR"),
+    PairingConfirm("pairing_confirm", "Confirm Pairing"),
+    PairedDevices("paired_devices", "Paired & Support"),
+    ActiveSupport("active_support", "Remote Support"),
     Settings("settings", "Account")
 }
 
@@ -143,4 +147,57 @@ data class PermissionStateItem(
     val purpose: String,
     val isGranted: Boolean,
     val isRuntimePermission: Boolean
+)
+
+data class PairingSessionInfo(
+    val id: String,
+    val userId: String,
+    val requestedByEmail: String?,
+    val targetRegistrationId: String?,
+    val status: String,
+    val deviceLabel: String?,
+    val expiresAt: String,
+    val approvedAt: String?,
+    val rejectedAt: String?,
+    val revokedAt: String?
+)
+
+data class PairedDeviceInfo(
+    val id: String,
+    val ownerUserId: String,
+    val pairingSessionId: String,
+    val registrationId: String,
+    val deviceLabel: String,
+    val manufacturer: String,
+    val model: String,
+    val androidVersion: String?,
+    val pairingStatus: String,
+    val pairedAt: String,
+    val revokedAt: String?
+)
+
+data class IceServerModel(
+    val urls: List<String>,
+    val username: String?,
+    val credential: String?
+)
+
+data class RemoteSupportSessionInfo(
+    val id: String,
+    val userId: String,
+    val pairingSessionId: String,
+    val pairedDeviceId: String,
+    val registrationId: String,
+    val deviceLabel: String,
+    val status: String,
+    val credentialExpiresAt: String,
+    val screenShareOnly: Boolean,
+    val mediaProjectionGranted: Boolean,
+    val requestedAt: String,
+    val approvedAt: String?,
+    val startedAt: String?,
+    val endedAt: String?,
+    val endReason: String?,
+    val sessionCredential: String? = null,
+    val iceServers: List<IceServerModel> = emptyList()
 )
