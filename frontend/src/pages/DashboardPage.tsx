@@ -25,6 +25,7 @@ import {
 } from 'recharts';
 import { DemoBanner } from '../components/DemoBanner';
 import { PageHeader } from '../components/PageHeader';
+import { RouterIntegrationPanel } from '../components/RouterIntegrationPanel';
 import { StatCard } from '../components/StatCard';
 import { StatusBadge } from '../components/StatusBadge';
 import { useSupabaseAuth } from '../context/SupabaseAuthContext';
@@ -116,6 +117,8 @@ export function DashboardPage() {
       />
 
       <DemoBanner isLiveData={isLive} />
+
+      <RouterIntegrationPanel />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard

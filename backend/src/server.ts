@@ -1,30 +1,36 @@
 import http from 'node:http';
 import { createApp } from './app.js';
 import { isSupabaseServerConfigured } from './config/env.js';
+import { routerSyncService } from './services/routerSyncService.js';
 import { createSocketServer } from './sockets/socketServer.js';
 import { logInfo } from './utils/logger.js';
 
 const { app, config, tokenVerifier } = createApp();
 const httpServer = http.createServer(app);
 
-createSocketServer({
+const socketHub = createSocketServer({
   httpServer,
   corsAllowedOrigins: config.corsAllowedOrigins,
   tokenVerifier,
 });
 
+routerSyncService.attachSocketHub(socketHub);
+routerSyncService.startPolling();
+
 httpServer.listen(config.port, () => {
+  const routerConfig = routerSyncService.getConfiguration();
   logInfo('wifi_guard_backend_started', {
     port: config.port,
     nodeEnv: config.nodeEnv,
     supabaseConfigured: isSupabaseServerConfigured(),
-    routerIntegration: config.routerIntegrationMode,
+    routerIntegration: routerConfig.integrationType,
     corsAllowedOrigins: config.corsAllowedOrigins,
   });
 });
 
 function shutdown(signal: string) {
   logInfo('wifi_guard_backend_stopping', { signal });
+  routerSyncService.stopPolling();
   httpServer.close(() => {
     process.exit(0);
   });

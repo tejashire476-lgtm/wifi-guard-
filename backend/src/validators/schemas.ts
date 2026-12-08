@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { NextFunction, Request, Response } from 'express';
 import { z, type ZodSchema } from 'zod';
 import { ValidationError } from '../utils/errors.js';
@@ -68,6 +69,45 @@ export const userRoleUpdateBodySchema = z
   .object({
     userId: uuidSchema,
     role: z.enum(['admin', 'network_operator', 'viewer']),
+  })
+  .strict();
+
+export const routerConfigUpdateBodySchema = z
+  .object({
+    routerName: z.string().trim().min(1).max(80).optional(),
+    routerIp: z
+      .string()
+      .trim()
+      .refine((v) => isIP(v) !== 0, 'Must be a valid IPv4 or IPv6 address')
+      .nullable()
+      .optional(),
+    routerBrand: z.string().trim().min(1).max(60).optional(),
+    routerModel: z.string().trim().min(1).max(80).optional(),
+    integrationType: z
+      .enum([
+        'openwrt_ubus',
+        'openwrt_ssh',
+        'standard_router',
+        'local_os_discovery',
+        'not_configured',
+      ])
+      .optional(),
+    pollingIntervalSeconds: z.coerce.number().int().min(15).max(3600).optional(),
+  })
+  .strict();
+
+export const dhcpImportBodySchema = z
+  .object({
+    leases: z
+      .array(
+        z.object({
+          ipAddress: z.string().trim().max(45),
+          macAddress: z.string().trim().max(32).nullable().optional(),
+          hostname: z.string().trim().max(128).nullable().optional(),
+          expiresAt: z.string().trim().max(64).nullable().optional(),
+        })
+      )
+      .max(500),
   })
   .strict();
 

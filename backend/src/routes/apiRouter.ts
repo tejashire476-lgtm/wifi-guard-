@@ -4,6 +4,7 @@ import { createAuthController } from '../controllers/authController.js';
 import { devicesController } from '../controllers/devicesController.js';
 import { logsController } from '../controllers/logsController.js';
 import { networkController } from '../controllers/networkController.js';
+import { createRouterController } from '../controllers/routerController.js';
 import { usersController } from '../controllers/usersController.js';
 import {
   createRequireAuth,
@@ -11,12 +12,16 @@ import {
   requireRole,
 } from '../middleware/auth.js';
 import { createAuthRateLimiter } from '../middleware/rateLimiters.js';
+import type { RouterSyncService } from '../services/routerSyncService.js';
+import { routerSyncService } from '../services/routerSyncService.js';
 import type { TokenVerifierFn } from '../types/index.js';
 import {
   authVerifyBodySchema,
   dateRangeQuerySchema,
   deviceIdParamSchema,
+  dhcpImportBodySchema,
   logIdParamSchema,
+  routerConfigUpdateBodySchema,
   searchQuerySchema,
   userRoleUpdateBodySchema,
   validateRequest,
@@ -27,10 +32,13 @@ export function createApiRouter(options: {
   authRateLimitMax: number;
   rateLimitWindowMs: number;
   routerIntegrationMode: string;
+  routerService?: RouterSyncService;
 }) {
   const router = Router();
   const requireAuth = createRequireAuth(options.tokenVerifier);
   const authController = createAuthController(options.tokenVerifier);
+  const activeRouterService = options.routerService ?? routerSyncService;
+  const routerController = createRouterController(activeRouterService);
   const authLimiter = createAuthRateLimiter({
     windowMs: options.rateLimitWindowMs,
     max: options.authRateLimitMax,
@@ -38,14 +46,16 @@ export function createApiRouter(options: {
 
   // Public Health Endpoint
   router.get('/health', (_req, res) => {
+    const routerConfig = activeRouterService.getConfiguration();
     res.status(200).json({
       success: true,
       data: {
         status: 'ok',
         service: 'wifi-guard-backend',
         supabaseConfigured: isSupabaseServerConfigured(),
-        routerIntegration: options.routerIntegrationMode,
-        phase5Pending: options.routerIntegrationMode === 'not_configured',
+        routerIntegration: routerConfig.integrationType,
+        routerConnectionStatus: routerConfig.connectionStatus,
+        phase5Pending: routerConfig.integrationType === 'not_configured',
         timestamp: new Date().toISOString(),
       },
     });
@@ -132,6 +142,65 @@ export function createApiRouter(options: {
     requirePermission('users:manage'),
     validateRequest({ body: userRoleUpdateBodySchema }),
     usersController.updateRole
+  );
+
+  // Phase 5: Real Wi-Fi Router Integration Endpoints
+  router.get(
+    '/router/status',
+    requireAuth,
+    requirePermission('network:status'),
+    routerController.status
+  );
+  router.get(
+    '/router/capabilities',
+    requireAuth,
+    requirePermission('network:status'),
+    routerController.getCapabilities
+  );
+  router.get(
+    '/router/configuration',
+    requireAuth,
+    requirePermission('devices:read'),
+    routerController.getConfiguration
+  );
+  router.patch(
+    '/router/configuration',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('network:manage'),
+    validateRequest({ body: routerConfigUpdateBodySchema }),
+    routerController.updateConfiguration
+  );
+  router.post(
+    '/router/test-connection',
+    requireAuth,
+    requirePermission('network:statistics'),
+    routerController.testConnection
+  );
+  router.get(
+    '/router/dhcp-leases',
+    requireAuth,
+    requirePermission('devices:read'),
+    routerController.getDhcpLeases
+  );
+  router.post(
+    '/router/dhcp-import',
+    requireAuth,
+    requirePermission('devices:read'),
+    validateRequest({ body: dhcpImportBodySchema }),
+    routerController.importDhcpLeases
+  );
+  router.get(
+    '/router/devices',
+    requireAuth,
+    requirePermission('devices:read'),
+    routerController.getDevices
+  );
+  router.post(
+    '/router/sync',
+    requireAuth,
+    requirePermission('devices:read'),
+    routerController.sync
   );
 
   return router;

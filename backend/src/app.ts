@@ -9,12 +9,14 @@ import {
 import { createApiRateLimiter } from './middleware/rateLimiters.js';
 import { createApiRouter } from './routes/apiRouter.js';
 import { verifySupabaseAccessToken } from './services/authService.js';
+import type { RouterSyncService } from './services/routerSyncService.js';
 import type { TokenVerifierFn } from './types/index.js';
 import { ForbiddenError } from './utils/errors.js';
 
 export interface CreateAppOptions {
   config?: Partial<ServerConfig>;
   tokenVerifier?: TokenVerifierFn;
+  routerService?: RouterSyncService;
 }
 
 export function createApp(options: CreateAppOptions = {}) {
@@ -76,6 +78,7 @@ export function createApp(options: CreateAppOptions = {}) {
       authRateLimitMax: config.authRateLimitMax,
       rateLimitWindowMs: config.rateLimitWindowMs,
       routerIntegrationMode: config.routerIntegrationMode,
+      routerService: options.routerService,
     })
   );
 

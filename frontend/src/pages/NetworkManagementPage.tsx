@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Lock, Network, Plus, Router, ShieldCheck, Trash2, X } from 'lucide-react';
 import { DemoBanner } from '../components/DemoBanner';
 import { PageHeader } from '../components/PageHeader';
+import { RouterIntegrationPanel } from '../components/RouterIntegrationPanel';
 import { EmptyState, LoadingState } from '../components/StateViews';
 import { StatusBadge } from '../components/StatusBadge';
 import { useSupabaseAuth } from '../context/SupabaseAuthContext';
@@ -123,6 +124,8 @@ export function NetworkManagementPage() {
       />
 
       <DemoBanner isLiveData={isLive} />
+
+      <RouterIntegrationPanel />
 
       <div className="flex items-start gap-3 rounded-xl border border-emerald-400/25 bg-emerald-400/8 px-4 py-3 text-xs text-emerald-100">
         <Lock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />

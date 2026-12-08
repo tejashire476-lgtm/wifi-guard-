@@ -121,3 +121,128 @@ export function fetchBackendAudit(accessToken: string) {
     source: string;
   }>('/api/audit', { accessToken });
 }
+
+export interface RouterStatusResponse {
+  id: string;
+  routerName: string;
+  routerIp: string | null;
+  routerBrand: string;
+  routerModel: string;
+  integrationType:
+    | 'openwrt_ubus'
+    | 'openwrt_ssh'
+    | 'standard_router'
+    | 'local_os_discovery'
+    | 'not_configured';
+  connectionStatus:
+    | 'connected'
+    | 'disconnected'
+    | 'unauthorized'
+    | 'not_configured'
+    | 'error';
+  configurationStatus: 'configured' | 'draft' | 'invalid' | 'not_configured';
+  pollingIntervalSeconds: number;
+  lastSuccessfulSync: string | null;
+  lastFailedSync: string | null;
+  lastError: string | null;
+  syncStatus: 'idle' | 'syncing' | 'success' | 'failed' | 'not_configured';
+  hardwareVerified: boolean;
+  summary: {
+    total: number;
+    online: number;
+    offline: number;
+    unknown: number;
+  };
+}
+
+export interface RouterCapabilitiesResponse {
+  dhcpLeases: boolean;
+  connectedClients: boolean;
+  interfaceStatus: boolean;
+  arpNeighbors: boolean;
+  trafficStats: boolean;
+  captivePortal: boolean;
+  unsupportedReasons: string[];
+}
+
+export interface RouterDeviceRecord {
+  id: string;
+  ip_address: string;
+  mac_address: string | null;
+  hostname: string | null;
+  connection_status: 'online' | 'offline' | 'unknown';
+  source: 'router' | 'dhcp_only' | 'arp_neighbor' | 'combined';
+  last_seen: string | null;
+  first_detected: string;
+  last_sync: string;
+  evidence: {
+    dhcp_lease_present: boolean;
+    dhcp_lease_status: 'active' | 'expired' | 'unknown' | 'none';
+    router_client_connected: boolean;
+    arp_recently_observed: boolean;
+    status_reason: string;
+  };
+}
+
+export function fetchRouterStatus(accessToken: string) {
+  return requestJson<RouterStatusResponse>('/api/router/status', { accessToken });
+}
+
+export function fetchRouterCapabilities(accessToken: string) {
+  return requestJson<RouterCapabilitiesResponse>('/api/router/capabilities', {
+    accessToken,
+  });
+}
+
+export function testRouterConnection(accessToken: string) {
+  return requestJson<{
+    reachable: boolean;
+    authenticated: boolean;
+    status: string;
+    latencyMs: number | null;
+    message: string;
+    checkedAt: string;
+  }>('/api/router/test-connection', {
+    method: 'POST',
+    accessToken,
+  });
+}
+
+export function fetchRouterDevices(accessToken: string) {
+  return requestJson<{
+    devices: RouterDeviceRecord[];
+    summary: { total: number; online: number; offline: number; unknown: number };
+    lastSuccessfulSync: string | null;
+    syncStatus: string;
+  }>('/api/router/devices', { accessToken });
+}
+
+export function triggerRouterSync(accessToken: string) {
+  return requestJson<{
+    devices: RouterDeviceRecord[];
+    summary: { total: number; online: number; offline: number; unknown: number };
+    lastSuccessfulSync: string | null;
+    syncStatus: string;
+  }>('/api/router/sync', {
+    method: 'POST',
+    accessToken,
+  });
+}
+
+export function updateRouterConfiguration(
+  accessToken: string,
+  patch: {
+    routerName?: string;
+    routerIp?: string | null;
+    routerBrand?: string;
+    routerModel?: string;
+    integrationType?: RouterStatusResponse['integrationType'];
+    pollingIntervalSeconds?: number;
+  }
+) {
+  return requestJson<RouterStatusResponse>('/api/router/configuration', {
+    method: 'PATCH',
+    accessToken,
+    body: patch,
+  });
+}
