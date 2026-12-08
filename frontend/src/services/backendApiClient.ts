@@ -1038,3 +1038,104 @@ export function fetchRemoteSupportAuditEvents(accessToken: string) {
     { accessToken }
   );
 }
+
+// Phase 11: Cybersecurity Assessment Report & Export
+export interface SecurityAuditFindingItem {
+  id: string;
+  title: string;
+  severity: 'INFO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  category: string;
+  status: 'FIXED' | 'OPEN';
+  affectedComponent: string;
+  description: string;
+  evidence: string;
+  reproductionSteps: string;
+  impact: string;
+  recommendedFix: string;
+  verificationResult: string;
+  detectedAt: string;
+}
+
+export interface SecurityAuditReportResponse {
+  findings: SecurityAuditFindingItem[];
+  summary: {
+    totalFindings: number;
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+    informational: number;
+    fixedCount: number;
+    openCount: number;
+    lastScanDate: string;
+    assessmentStatus: string;
+  };
+  tools: Array<{
+    tool: string;
+    status: 'executed' | 'not_installed';
+    details: string;
+  }>;
+}
+
+export function fetchSecurityAuditReport(
+  accessToken: string,
+  filters: {
+    severity?: string;
+    category?: string;
+    status?: string;
+    from?: string;
+    to?: string;
+  } = {}
+) {
+  const params = new URLSearchParams();
+  if (filters.severity) params.set('severity', filters.severity);
+  if (filters.category) params.set('category', filters.category);
+  if (filters.status) params.set('status', filters.status);
+  if (filters.from) params.set('from', filters.from);
+  if (filters.to) params.set('to', filters.to);
+  const qs = params.toString();
+  return requestJson<SecurityAuditReportResponse>(
+    `/api/security/audit-report${qs ? `?${qs}` : ''}`,
+    { accessToken }
+  );
+}
+
+export async function downloadSecurityAuditExport(
+  accessToken: string,
+  format: 'pdf' | 'csv' | 'json',
+  filters: {
+    severity?: string;
+    category?: string;
+    status?: string;
+    from?: string;
+    to?: string;
+  } = {}
+) {
+  const params = new URLSearchParams({ format });
+  if (filters.severity) params.set('severity', filters.severity);
+  if (filters.category) params.set('category', filters.category);
+  if (filters.status) params.set('status', filters.status);
+  if (filters.from) params.set('from', filters.from);
+  if (filters.to) params.set('to', filters.to);
+
+  const res = await fetch(
+    `${BACKEND_API_BASE_URL}/api/security/audit-report/export?${params.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!res.ok) {
+    throw new BackendApiError(
+      res.status,
+      'AUDIT_EXPORT_ERROR',
+      `Failed to export security audit report (${res.status})`
+    );
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `wifi-guard-phase11-security-audit.${format}`;
+  a.click();
+  URL.revokeObjectURL(url);
+}

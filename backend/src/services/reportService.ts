@@ -479,10 +479,11 @@ export class ReportService {
     };
   }
 
-  public listForRole(role: UserRole) {
+  public listForRole(role: UserRole, userId?: string) {
     return this.reports
       .filter((r) => {
         if (role === 'admin') return true;
+        if (userId && r.generatedByUserId !== userId) return false;
         return (
           r.reportType === 'network_overview' ||
           r.reportType === 'device_activity'
@@ -491,7 +492,7 @@ export class ReportService {
       .map((r) => this.toPublicMetadata(r));
   }
 
-  public getDownloadable(reportId: string, role: UserRole) {
+  public getDownloadable(reportId: string, role: UserRole, userId?: string) {
     const found = this.reports.find((r) => r.id === reportId);
     if (!found) {
       throw new NotFoundError('Generated report not found');
@@ -502,6 +503,11 @@ export class ReportService {
       role !== 'admin'
     ) {
       throw new ForbiddenError('Not authorized to download this report');
+    }
+    if (role !== 'admin' && userId && found.generatedByUserId !== userId) {
+      throw new ForbiddenError(
+        'Not authorized to download another user’s generated report'
+      );
     }
     return found;
   }

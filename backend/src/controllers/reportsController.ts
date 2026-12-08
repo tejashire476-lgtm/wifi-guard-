@@ -33,7 +33,7 @@ export function createReportsController(service: ReportService) {
       try {
         return res.status(200).json({
           success: true,
-          data: service.listForRole(req.user!.role),
+          data: service.listForRole(req.user!.role, req.user!.id),
         });
       } catch (err) {
         return next(err);
@@ -43,7 +43,7 @@ export function createReportsController(service: ReportService) {
     download: async (req: Request, res: Response, next: NextFunction) => {
       try {
         const id = String(req.params.id);
-        const report = service.getDownloadable(id, req.user!.role);
+        const report = service.getDownloadable(id, req.user!.role, req.user!.id);
         res.setHeader(
           'Content-Type',
           report.format === 'pdf'

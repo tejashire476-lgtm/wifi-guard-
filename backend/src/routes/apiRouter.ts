@@ -81,6 +81,8 @@ import {
   reportGenerateBodySchema,
   routerConfigUpdateBodySchema,
   searchQuerySchema,
+  securityAuditExportQuerySchema,
+  securityAuditReportQuerySchema,
   securityEventsQuerySchema,
   securityEventStatusUpdateSchema,
   userRoleUpdateBodySchema,
@@ -449,6 +451,22 @@ export function createApiRouter(options: {
       body: securityEventStatusUpdateSchema,
     }),
     securityController.updateEventStatus
+  );
+  router.get(
+    '/security/audit-report',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('logs:read'),
+    validateRequest({ query: securityAuditReportQuerySchema }),
+    securityController.getAuditReport
+  );
+  router.get(
+    '/security/audit-report/export',
+    requireAuth,
+    requireRole('admin'),
+    requirePermission('logs:read'),
+    validateRequest({ query: securityAuditExportQuerySchema }),
+    securityController.exportAuditReport
   );
 
   router.get(

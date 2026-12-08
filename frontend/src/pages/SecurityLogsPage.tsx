@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Search, Server, ShieldAlert } from 'lucide-react';
+import { Download, Search, Server, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { DemoBanner } from '../components/DemoBanner';
 import { PageHeader } from '../components/PageHeader';
 import { EmptyState, LoadingState } from '../components/StateViews';
@@ -8,9 +8,12 @@ import { useSupabaseAuth } from '../context/SupabaseAuthContext';
 import { DEMO_SECURITY_LOGS } from '../data/demoData';
 import { useCloudResource } from '../hooks/useCloudResource';
 import {
+  downloadSecurityAuditExport,
   fetchBackendAudit,
+  fetchSecurityAuditReport,
   fetchSecurityEvents,
   updateSecurityEventStatus,
+  type SecurityAuditReportResponse,
   type SecurityEventRecord,
 } from '../services/backendApiClient';
 import { fetchSecurityLogs } from '../services/supabaseDataService';
@@ -41,22 +44,35 @@ export function SecurityLogsPage() {
   >('All');
   const [query, setQuery] = useState('');
   const [statusNote, setStatusNote] = useState('');
+  const [auditReport, setAuditReport] = useState<SecurityAuditReportResponse | null>(null);
+  const [auditSeverityFilter, setAuditSeverityFilter] = useState('');
+  const [auditStatusFilter, setAuditStatusFilter] = useState('');
+  const [auditCategoryFilter, setAuditCategoryFilter] = useState('');
+  const [auditDateFrom, setAuditDateFrom] = useState('');
 
   const loadBackendSecurity = useCallback(async () => {
     if (!session?.access_token || !backendOnline) {
       setBackendAuditLogs(null);
       setSecurityEvents([]);
+      setAuditReport(null);
       setBackendAuditError(null);
       return;
     }
 
     try {
-      const [auditRes, eventsRes] = await Promise.all([
+      const [auditRes, eventsRes, reportRes] = await Promise.all([
         fetchBackendAudit(session.access_token),
         fetchSecurityEvents(session.access_token),
+        fetchSecurityAuditReport(session.access_token, {
+          severity: auditSeverityFilter || undefined,
+          status: auditStatusFilter || undefined,
+          category: auditCategoryFilter || undefined,
+          from: auditDateFrom ? new Date(`${auditDateFrom}T00:00:00Z`).toISOString() : undefined,
+        }),
       ]);
       setBackendAuditError(null);
       setSecurityEvents(eventsRes.items);
+      setAuditReport(reportRes);
       setBackendAuditLogs(
         auditRes.items.map((item) => ({
           id: item.eventId,
@@ -73,7 +89,15 @@ export function SecurityLogsPage() {
     } catch (err) {
       setBackendAuditError(handleApiError(err));
     }
-  }, [session?.access_token, backendOnline, handleApiError]);
+  }, [
+    session?.access_token,
+    backendOnline,
+    handleApiError,
+    auditSeverityFilter,
+    auditStatusFilter,
+    auditCategoryFilter,
+    auditDateFrom,
+  ]);
 
   useEffect(() => {
     void loadBackendSecurity();
@@ -351,6 +375,159 @@ export function SecurityLogsPage() {
             </table>
           </div>
         </div>
+      )}
+
+      {/* Phase 11: Cybersecurity Assessment & Audit Report */}
+      {auditReport && (
+        <section className="wg-panel rounded-xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
+                <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                Cybersecurity Assessment &amp; Audit Findings
+              </h2>
+              <p className="mt-0.5 text-xs text-slate-400">
+                Last Scan: {new Date(auditReport.summary.lastScanDate).toLocaleString()} • Status:{' '}
+                <strong className="text-emerald-300">
+                  {auditReport.summary.assessmentStatus}
+                </strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {(['pdf', 'csv', 'json'] as const).map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() =>
+                    session?.access_token &&
+                    void downloadSecurityAuditExport(session.access_token, fmt, {
+                      severity: auditSeverityFilter || undefined,
+                      status: auditStatusFilter || undefined,
+                      category: auditCategoryFilter || undefined,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-400/20"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export {fmt.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[11px] text-slate-400">Total Findings</p>
+              <p className="mt-1 text-lg font-bold text-white">{auditReport.summary.totalFindings}</p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[11px] text-slate-400">Critical</p>
+              <p className="mt-1 text-lg font-bold text-rose-400">{auditReport.summary.critical}</p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[11px] text-slate-400">High</p>
+              <p className="mt-1 text-lg font-bold text-amber-400">{auditReport.summary.high}</p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[11px] text-slate-400">Medium</p>
+              <p className="mt-1 text-lg font-bold text-sky-400">{auditReport.summary.medium}</p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[11px] text-slate-400">Low</p>
+              <p className="mt-1 text-lg font-bold text-slate-200">{auditReport.summary.low}</p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[11px] text-slate-400">Fixed</p>
+              <p className="mt-1 text-lg font-bold text-emerald-400">{auditReport.summary.fixedCount}</p>
+            </div>
+            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+              <p className="text-[11px] text-slate-400">Open</p>
+              <p className="mt-1 text-lg font-bold text-amber-300">{auditReport.summary.openCount}</p>
+            </div>
+          </div>
+
+          {/* Audit Filters */}
+          <div className="flex flex-wrap gap-3">
+            <select
+              value={auditSeverityFilter}
+              onChange={(e) => setAuditSeverityFilter(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"
+            >
+              <option value="">All Severities</option>
+              <option value="CRITICAL">CRITICAL</option>
+              <option value="HIGH">HIGH</option>
+              <option value="MEDIUM">MEDIUM</option>
+              <option value="LOW">LOW</option>
+              <option value="INFO">INFO</option>
+            </select>
+            <select
+              value={auditStatusFilter}
+              onChange={(e) => setAuditStatusFilter(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"
+            >
+              <option value="">All Statuses</option>
+              <option value="FIXED">FIXED</option>
+              <option value="OPEN">OPEN</option>
+            </select>
+            <select
+              value={auditCategoryFilter}
+              onChange={(e) => setAuditCategoryFilter(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"
+            >
+              <option value="">All Categories</option>
+              <option value="Database & RLS">Database &amp; RLS</option>
+              <option value="Authorization & Access Control">Authorization &amp; Access Control</option>
+              <option value="Frontend Security">Frontend Security</option>
+              <option value="Router Integration">Router Integration</option>
+              <option value="API Security">API Security</option>
+              <option value="Dependencies & Tooling">Dependencies &amp; Tooling</option>
+            </select>
+            <input
+              type="date"
+              value={auditDateFrom}
+              onChange={(e) => setAuditDateFrom(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-200"
+            />
+          </div>
+
+          <div className="space-y-2.5">
+            {auditReport.findings.map((f) => (
+              <div
+                key={f.id}
+                className="rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-semibold text-white">
+                    {f.id}: {f.title}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <StatusBadge
+                      label={f.severity}
+                      tone={
+                        f.severity === 'CRITICAL' || f.severity === 'HIGH'
+                          ? 'rose'
+                          : f.severity === 'MEDIUM'
+                            ? 'amber'
+                            : 'blue'
+                      }
+                    />
+                    <StatusBadge
+                      label={f.status}
+                      tone={f.status === 'FIXED' ? 'green' : 'amber'}
+                    />
+                  </div>
+                </div>
+                <p className="mt-1 font-mono text-[11px] text-slate-400">
+                  {f.category} • {f.affectedComponent}
+                </p>
+                <p className="mt-1.5 text-slate-300">{f.description}</p>
+                <p className="mt-1 text-[11px] text-emerald-300">
+                  Verification: {f.verificationResult}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

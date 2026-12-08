@@ -410,6 +410,18 @@ export const remoteSupportEndOrRejectBodySchema = z
   })
   .strict();
 
+export const securityAuditReportQuerySchema = z.object({
+  severity: z.enum(['INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
+  category: z.string().trim().max(80).regex(NO_CONTROL_CHARS).optional(),
+  status: z.enum(['FIXED', 'OPEN']).optional(),
+  from: z.string().datetime({ offset: true }).optional(),
+  to: z.string().datetime({ offset: true }).optional(),
+});
+
+export const securityAuditExportQuerySchema = securityAuditReportQuerySchema.extend({
+  format: z.enum(['pdf', 'csv', 'json']).default('pdf'),
+});
+
 export function validateRequest(schemas: {
   body?: ZodSchema;
   query?: ZodSchema;

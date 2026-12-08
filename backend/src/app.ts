@@ -42,13 +42,27 @@ export function createApp(options: CreateAppOptions = {}) {
   const app = express();
   app.disable('x-powered-by');
 
-  // HTTP Security Headers
+  // HTTP Security Headers (strict CSP, referrer policy, and no-store on API data)
   app.use(
     helmet({
-      contentSecurityPolicy: false,
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          baseUri: ["'self'"],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+          scriptSrc: ["'self'"],
+        },
+      },
+      referrerPolicy: { policy: 'no-referrer' },
       crossOriginResourcePolicy: { policy: 'cross-origin' },
     })
   );
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
 
   // Strict CORS with explicit allowed origins
   app.use(

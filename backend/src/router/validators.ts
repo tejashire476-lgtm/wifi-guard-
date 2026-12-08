@@ -170,3 +170,28 @@ export function parseImportedDhcpLeases(
     warnings,
   };
 }
+
+/**
+ * Validates router API / gateway URLs against SSRF targets such as cloud metadata IPs
+ * (169.254.0.0/16, fe80::) and unsupported schemes.
+ */
+export function validateSafeRouterUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl.trim());
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Router URL must use http or https protocol');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Router URL must not embed inline credentials');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host.startsWith('169.254.') ||
+    host === '0.0.0.0' ||
+    host === 'metadata.google.internal' ||
+    host.startsWith('fe80:') ||
+    host.startsWith('[fe80:')
+  ) {
+    throw new Error('Blocked unsafe link-local or metadata router URL target');
+  }
+  return parsed;
+}

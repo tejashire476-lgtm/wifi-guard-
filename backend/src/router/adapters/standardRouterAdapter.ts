@@ -8,7 +8,11 @@ import type {
   RouterConnectionTestResult,
   RouterInterfaceInfo,
 } from '../types.js';
-import { normalizeIpAddress, parseImportedDhcpLeases } from '../validators.js';
+import {
+  normalizeIpAddress,
+  parseImportedDhcpLeases,
+  validateSafeRouterUrl,
+} from '../validators.js';
 
 export interface StandardRouterConfig {
   routerIp: string;
@@ -62,8 +66,10 @@ export class StandardRouterAdapter implements RouterAdapter {
       this.config.officialApiUrl?.trim() || `http://${validIp}/`;
     const start = Date.now();
     try {
-      const response = await fetch(targetUrl, {
+      const safeUrl = validateSafeRouterUrl(targetUrl);
+      const response = await fetch(safeUrl.toString(), {
         method: 'HEAD',
+        redirect: 'error',
         signal: AbortSignal.timeout(4000),
       });
       return {

@@ -16,6 +16,7 @@ import {
   normalizeMacAddress,
   parseDnsmasqLeases,
   sanitizeHostname,
+  validateSafeRouterUrl,
 } from '../validators.js';
 
 const execFileAsync = promisify(execFile);
@@ -84,13 +85,11 @@ export class OpenWrtRouterAdapter implements RouterAdapter {
       throw new Error('Not configured for ubus mode');
     }
 
-    const parsedUrl = new URL(this.config.ubusUrl);
-    if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
-      throw new Error('Invalid OpenWrt ubus URL protocol');
-    }
+    const parsedUrl = validateSafeRouterUrl(this.config.ubusUrl);
 
     const response = await fetch(parsedUrl.toString(), {
       method: 'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         jsonrpc: '2.0',
