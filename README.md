@@ -64,11 +64,11 @@ flowchart LR
 
 ## Screenshots
 
-### Live Device Monitoring Dashboard (`Overview`)
-![WiFi Guard Live Device Monitoring Dashboard](docs/screenshots/dashboard-overview.jpg)
+### Consent-Based Remote Support (`WebRTC Screen Viewer`)
+![WiFi Guard Consent-Based Remote Support](docs/screenshots/remote-support.jpg)
 
-### Device Sessions & Consent Record Tracking
-![WiFi Guard Device Sessions View](docs/screenshots/device-sessions.jpg)
+### Security Events & Audit Logs
+![WiFi Guard Security Events and Audit Logs](docs/screenshots/security-logs.jpg)
 
 ---
 
